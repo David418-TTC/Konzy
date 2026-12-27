@@ -11,8 +11,6 @@
       --muted: #6f6f6a;
       --line: #d8d8d2;
       --field: #fbfbf8;
-      --green: #5fa86a;
-      --red: #d46a6a;
     }
 
     * { box-sizing: border-box; }
@@ -28,9 +26,7 @@
       font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
     }
 
-    .game {
-      width: min(100%, 720px);
-    }
+    .game { width: min(100%, 720px); }
 
     .top {
       display: flex;
@@ -54,15 +50,13 @@
       font-variant-numeric: tabular-nums;
     }
 
-    .stats strong {
-      color: var(--fg);
-      font-weight: 600;
-    }
+    .stats strong { color: var(--fg); font-weight: 600; }
 
     .board-wrap {
       position: relative;
       border: 1px solid var(--line);
       background: var(--field);
+      transform-origin: center center;
     }
 
     canvas {
@@ -77,7 +71,7 @@
       inset: 0;
       display: grid;
       place-items: center;
-      background: rgba(246, 246, 243, 0.9);
+      background: rgba(246, 246, 243, 0.92);
       padding: 24px;
       text-align: center;
     }
@@ -96,6 +90,32 @@
       margin-bottom: 6px;
       font-size: 16px;
     }
+
+    .upgrade-choices {
+      display: none;
+      margin-top: 14px;
+      gap: 8px;
+      flex-direction: column;
+      align-items: stretch;
+      min-width: 240px;
+    }
+
+    .upgrade-choices.visible { display: flex; }
+
+    .upgrade-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: #fbfbf8;
+      color: var(--fg);
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .upgrade-btn:hover { background: #efefeb; }
+    .upgrade-btn:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; }
 
     .bottom {
       display: flex;
@@ -123,7 +143,7 @@
       margin-right: 4px;
     }
 
-    button {
+    button#restart {
       appearance: none;
       border: none;
       background: none;
@@ -137,8 +157,8 @@
       cursor: pointer;
     }
 
-    button:hover { color: #000; }
-    button:focus-visible { outline: 1px solid var(--fg); outline-offset: 3px; }
+    button#restart:hover { color: #000; }
+    button#restart:focus-visible { outline: 1px solid var(--fg); outline-offset: 3px; }
   </style>
 </head>
 <body>
@@ -157,16 +177,18 @@
       <div id="overlay" class="overlay">
         <div>
           <p id="overlay-status" class="status">Press an arrow key to start</p>
-          <p id="overlay-detail">Move the snake with arrows/WASD. Green-side bounce = bite. Red side or the red core costs a core life.</p>
+          <p id="overlay-detail">Arrows/WASD move. Space flips sides. P pauses. Green-side bounce = bite. Red side or core costs a core life.</p>
+          <div id="upgrade-choices" class="upgrade-choices"></div>
         </div>
       </div>
     </div>
 
     <div class="bottom">
       <div class="legend">
-        <span><span class="swatch" style="background:#5fa86a"></span>Green side: bounce + bite</span>
+        <span><span class="swatch" style="background:#5fa86a"></span>Green: bounce + bite</span>
         <span><span class="swatch" style="background:#d46a6a"></span>Red side / core: lose life</span>
-        <span>Space: pause</span>
+        <span>Space: flip sides</span>
+        <span>P: pause</span>
       </div>
       <button id="restart" type="button">Restart</button>
     </div>
@@ -184,29 +206,36 @@
       const overlay = document.getElementById("overlay");
       const overlayStatus = document.getElementById("overlay-status");
       const overlayDetail = document.getElementById("overlay-detail");
+      const upgradeChoicesEl = document.getElementById("upgrade-choices");
       const restartBtn = document.getElementById("restart");
 
-      // Layout
+      // Layout (scaled down for a bigger map)
       const SIZE = canvas.width; // 720
-      const FIELD_OFFSET = 120;  // inner snake field offset from canvas edge
-      const FIELD_SIZE = 480;    // inner snake field size
-      const GRID_SIZE = 24;
-      const TILE_COUNT = FIELD_SIZE / GRID_SIZE; // 20
-      const STEP_MS = 120;
+      const FIELD_OFFSET = 120;
+      const FIELD_SIZE = 480;
+      const GRID_SIZE = 12;
+      const TILE_COUNT = FIELD_SIZE / GRID_SIZE; // 40
+      const STEP_MS = 110;
       const STORAGE_KEY = "snakeout-best";
 
       // Ball
-      const BALL_RADIUS = 7;
-      const BALL_SPEED = 3.2;
-
-      // Bricks
-      const BRICK_THICK = 18;
-      const BRICK_GAP = 4;
+      const BALL_RADIUS = 4;
+      const BASE_BALL_SPEED = 2.4;
 
       // Core (3x3 block in the middle of the snake field)
       const CORE_SIZE = 3;
       const CORE_X = Math.floor((TILE_COUNT - CORE_SIZE) / 2);
       const CORE_Y = Math.floor((TILE_COUNT - CORE_SIZE) / 2);
+
+      // Map block health colors (1-6): red, orange, yellow, green, blue, purple
+      const HEALTH_COLORS = {
+        1: "#d46a6a", // red
+        2: "#e09a5a", // orange
+        3: "#e2d06a", // yellow
+        4: "#6fb07a", // green
+        5: "#6a9fd4", // blue
+        6: "#9a7ad4"  // purple
+      };
 
       const DIRECTIONS = {
         ArrowUp: { x: 0, y: -1 },
@@ -219,10 +248,16 @@
 
       let snake, direction, nextDirection;
       let growPending;
-      let ball;
-      let bricks;
+      let balls;
+      let mapBlocks;
       let score, lives, best;
       let running, gameOver, lastTime, accumulator;
+      let nextUpgradeScore;
+      let upgradePending;
+      let hasMirrorSnake;
+      let ballSpeedMultiplier;
+      let ballPiercing;
+      let sidesFlipped;
 
       function loadBest() {
         try {
@@ -240,9 +275,8 @@
       }
 
       function makeInitialSnake() {
-        // Spawn away from the core.
         const y = 2;
-        const x = 4;
+        const x = 5;
         return [
           { x: x, y: y },
           { x: x - 1, y: y },
@@ -250,54 +284,85 @@
         ];
       }
 
-      // Food is not used: a green-side ball bounce counts as a bite.
-
-      function makeBricks() {
+      function makeMap() {
         const list = [];
-        const totalTiles = SIZE / GRID_SIZE; // 30
-        const fieldTileStart = FIELD_OFFSET / GRID_SIZE; // 5
-        const fieldTileEnd = fieldTileStart + TILE_COUNT; // 25
-
-        // Fill the outer margin with 1-pixel (grid-sized), touching bricks.
-        // Leave a 1-tile corridor next to the snake field so the ball has room.
+        const totalTiles = SIZE / GRID_SIZE; // 60
+        const fieldTileStart = FIELD_OFFSET / GRID_SIZE; // 10
+        const fieldTileEnd = fieldTileStart + TILE_COUNT; // 50
         const corridor = 1;
+
         for (let ty = 0; ty < totalTiles; ty++) {
           for (let tx = 0; tx < totalTiles; tx++) {
             const inField = tx >= fieldTileStart && tx < fieldTileEnd && ty >= fieldTileStart && ty < fieldTileEnd;
             if (inField) continue;
-
             const inCorridor =
               tx >= fieldTileStart - corridor && tx < fieldTileEnd + corridor &&
               ty >= fieldTileStart - corridor && ty < fieldTileEnd + corridor;
             if (inCorridor) continue;
 
-            list.push({ x: tx * GRID_SIZE, y: ty * GRID_SIZE, w: GRID_SIZE, h: GRID_SIZE, alive: true });
+            const health = ((tx * 3 + ty * 5) % 6) + 1;
+            list.push({
+              x: tx * GRID_SIZE,
+              y: ty * GRID_SIZE,
+              w: GRID_SIZE,
+              h: GRID_SIZE,
+              health: health
+            });
           }
         }
 
-        // Clear a small opening near the ball spawn so it doesn't start inside bricks.
+        // Clear an opening near the ball spawn.
         const spawnX = SIZE / 2;
-        const spawnY = 70;
+        const spawnY = FIELD_OFFSET - GRID_SIZE / 2;
         return list.filter(b => {
-          const nearSpawn = Math.abs((b.x + b.w / 2) - spawnX) < GRID_SIZE * 2.5 && Math.abs((b.y + b.h / 2) - spawnY) < GRID_SIZE * 2.5;
+          const nearSpawn = Math.abs((b.x + b.w / 2) - spawnX) < GRID_SIZE * 3 && Math.abs((b.y + b.h / 2) - spawnY) < GRID_SIZE * 3;
           return !nearSpawn;
         });
       }
 
-      function overlapsRect(ax, ay, aw, ah, bx, by, bw, bh) {
-        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+      function makeBall(angleOffset, x, y, vx, vy) {
+        const speed = BASE_BALL_SPEED * ballSpeedMultiplier;
+        let bvx, bvy;
+        if (vx != null && vy != null) {
+          const len = Math.sqrt(vx * vx + vy * vy) || 1;
+          bvx = (vx / len) * speed;
+          bvy = (vy / len) * speed;
+        } else {
+          // Default: launch upward, away from the core.
+          const angle = (-Math.PI / 2) + (Math.random() * 0.5 - 0.25) + (angleOffset || 0);
+          bvx = Math.cos(angle) * speed;
+          bvy = Math.sin(angle) * speed;
+        }
+        return {
+          x: x != null ? x : SIZE / 2,
+          y: y != null ? y : FIELD_OFFSET - GRID_SIZE / 2,
+          vx: bvx,
+          vy: bvy,
+          r: BALL_RADIUS,
+          pierce: ballPiercing,
+          pierceLeft: 0
+        };
       }
 
-      function resetBall() {
-        // Place ball in the top corridor, heading downward-ish.
-        const angle = (Math.random() * 0.8 - 0.4) + Math.PI / 2; // mostly downward
-        ball = {
-          x: SIZE / 2,
-          y: FIELD_OFFSET - GRID_SIZE / 2,
-          vx: Math.cos(angle) * BALL_SPEED,
-          vy: Math.sin(angle) * BALL_SPEED,
-          r: BALL_RADIUS
-        };
+      function resetBalls() {
+        // Start the ball from the snake (paddle), heading toward the outer wall (away from core).
+        const head = snake[0];
+        const headCx = FIELD_OFFSET + head.x * GRID_SIZE + GRID_SIZE / 2;
+        const headCy = FIELD_OFFSET + head.y * GRID_SIZE + GRID_SIZE / 2;
+        const coreCx = FIELD_OFFSET + CORE_X * GRID_SIZE + (CORE_SIZE * GRID_SIZE) / 2;
+        const coreCy = FIELD_OFFSET + CORE_Y * GRID_SIZE + (CORE_SIZE * GRID_SIZE) / 2;
+
+        let dx = headCx - coreCx;
+        let dy = headCy - coreCy;
+        const len = Math.sqrt(dx * dx + dy * dy) || 1;
+        dx /= len;
+        dy /= len;
+
+        // Place the ball just outside the snake head, toward the wall.
+        const spawnX = headCx + dx * (GRID_SIZE + BALL_RADIUS + 2);
+        const spawnY = headCy + dy * (GRID_SIZE + BALL_RADIUS + 2);
+
+        balls = [makeBall((Math.random() * 0.4 - 0.2), spawnX, spawnY, dx, dy)];
       }
 
       function reset(full) {
@@ -307,14 +372,21 @@
         growPending = 0;
         score = 0;
         lives = 3;
-        bricks = makeBricks();
-        resetBall();
+        nextUpgradeScore = 25;
+        upgradePending = false;
+        hasMirrorSnake = false;
+        ballSpeedMultiplier = 1;
+        ballPiercing = 0;
+        sidesFlipped = false;
+        mapBlocks = makeMap();
+        resetBalls();
         running = false;
         gameOver = false;
         lastTime = 0;
         accumulator = 0;
+        hideUpgradeChoices();
         updateHud();
-        showOverlay("Press an arrow key to start", "Move the snake with arrows/WASD. A green-side bounce counts as a bite. Red side or the core costs a core life.");
+        showOverlay("Press an arrow key to start", "Arrows/WASD move. Space flips sides. P pauses. Green-side bounce = bite. Red side or core costs a core life.");
         draw();
       }
 
@@ -334,21 +406,31 @@
         overlay.classList.add("hidden");
       }
 
+      function hideUpgradeChoices() {
+        upgradeChoicesEl.innerHTML = "";
+        upgradeChoicesEl.classList.remove("visible");
+      }
+
       function start() {
         if (gameOver) {
           reset(true);
         }
-        if (!running) {
+        if (!running && !upgradePending) {
           running = true;
           hideOverlay();
         }
       }
 
       function togglePause() {
-        if (gameOver) return;
+        if (gameOver || upgradePending) return;
         running = !running;
         if (running) hideOverlay();
-        else showOverlay("Paused", "Press Space to resume.");
+        else showOverlay("Paused", "Press P to resume. Space flips sides.");
+      }
+
+      function flipSides() {
+        if (gameOver) return;
+        sidesFlipped = !sidesFlipped;
       }
 
       function setDirection(newDir) {
@@ -358,8 +440,18 @@
 
       function handleKey(event) {
         const key = event.key;
+
         if (key === " " || key === "Spacebar") {
           event.preventDefault();
+          if (upgradePending) return;
+          if (!running && !gameOver) start();
+          flipSides();
+          return;
+        }
+
+        if (key === "p" || key === "P") {
+          event.preventDefault();
+          if (upgradePending) return;
           if (gameOver) { reset(true); start(); return; }
           if (!running && score === 0 && lives === 3 && snake.length === 3 && direction.x === 1 && direction.y === 0) {
             start();
@@ -368,12 +460,104 @@
           }
           return;
         }
+
         const dir = DIRECTIONS[key];
         if (!dir) return;
         event.preventDefault();
+        if (upgradePending) return;
         setDirection(dir);
         if (!running && !gameOver) start();
       }
+
+      function addScore(points) {
+        score += points;
+        if (score > best) { best = score; saveBest(best); }
+        updateHud();
+        maybeOfferUpgrade();
+      }
+
+      function maybeOfferUpgrade() {
+        if (upgradePending) return;
+        if (score < nextUpgradeScore) return;
+        upgradePending = true;
+        running = false;
+        showUpgradeChoices();
+      }
+
+      function showUpgradeChoices() {
+        showOverlay("Upgrade", "Choose one upgrade. (Game paused)");
+        upgradeChoicesEl.innerHTML = "";
+
+        const options = [
+          {
+            id: "double-balls",
+            label: "Double the balls",
+            apply: function () {
+              const clones = [];
+              for (const b of balls) {
+                const speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy) || (BASE_BALL_SPEED * ballSpeedMultiplier);
+                const clone = {
+                  x: b.x,
+                  y: b.y,
+                  vx: -b.vx || speed * 0.7,
+                  vy: b.vy === 0 ? -speed : -b.vy,
+                  r: b.r,
+                  pierce: b.pierce,
+                  pierceLeft: 0
+                };
+                clones.push(clone);
+              }
+              balls = balls.concat(clones);
+            }
+          },
+          {
+            id: "mirror-snake",
+            label: "Create a mirror snake on the opposite side",
+            apply: function () { hasMirrorSnake = true; }
+          },
+          {
+            id: "speed-balls",
+            label: "Speed up the balls",
+            apply: function () {
+              ballSpeedMultiplier *= 1.25;
+              for (const b of balls) {
+                b.vx *= 1.25;
+                b.vy *= 1.25;
+              }
+            }
+          },
+          {
+            id: "piercing",
+            label: "Give the balls piercing +1",
+            apply: function () {
+              ballPiercing += 1;
+              for (const b of balls) {
+                b.pierce += 1;
+                b.pierceLeft = Math.max(b.pierceLeft, b.pierce);
+              }
+            }
+          }
+        ];
+
+        const filtered = options.filter(opt => !(opt.id === "mirror-snake" && hasMirrorSnake));
+        for (const opt of filtered) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "upgrade-btn";
+          btn.textContent = opt.label;
+          btn.addEventListener("click", function () {
+            opt.apply();
+            hideUpgradeChoices();
+            upgradePending = false;
+            nextUpgradeScore += 25;
+            hideOverlay();
+            running = true;
+          });
+          upgradeChoicesEl.appendChild(btn);
+        }
+        upgradeChoicesEl.classList.add("visible");
+      }
+
       function stepSnake() {
         direction = nextDirection;
         const head = snake[0];
@@ -389,6 +573,15 @@
         const hitSelf = bodyToCheck.some(p => p.x === newHead.x && p.y === newHead.y);
         if (hitSelf) { loseLife("Snake hit itself."); return; }
 
+        // Mirror snake collision check (mirror occupies opposite cells)
+        if (hasMirrorSnake) {
+          const mirrorSet = new Set(snake.map(p => ((TILE_COUNT - 1 - p.x) + "," + (TILE_COUNT - 1 - p.y))));
+          if (mirrorSet.has(newHead.x + "," + newHead.y)) { loseLife("Snake hit the mirror snake."); return; }
+          if (isCoreCell((TILE_COUNT - 1 - newHead.x), (TILE_COUNT - 1 - newHead.y))) {
+            // mirrored head would enter core too only if core is centered oddly; harmless check
+          }
+        }
+
         snake.unshift(newHead);
         if (willGrow) {
           growPending -= 1;
@@ -403,15 +596,14 @@
         if (lives <= 0) {
           running = false;
           gameOver = true;
-          showOverlay("Game over", reason + " Score " + score + ". Press Space or Restart.");
+          showOverlay("Game over", reason + " Score " + score + ". Press P or Restart.");
           return;
         }
-        // Reset snake and ball but keep bricks and score.
         snake = makeInitialSnake();
         direction = { x: 1, y: 0 };
         nextDirection = { x: 1, y: 0 };
         growPending = 0;
-        resetBall();
+        resetBalls();
         running = false;
         showOverlay("Life lost", reason + " Press an arrow key to continue.");
       }
@@ -419,11 +611,7 @@
       function winGame() {
         running = false;
         gameOver = true;
-        showOverlay("You cleared the bricks", "Score " + score + ". Press Space or Restart.");
-      }
-
-      function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
-        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+        showOverlay("You cleared the map", "Score " + score + ". Press P or Restart.");
       }
 
       function circleRectCollision(cx, cy, r, rx, ry, rw, rh) {
@@ -435,8 +623,6 @@
       }
 
       function resolveBallRect(ball, rx, ry, rw, rh) {
-        // Returns the side hit: "left","right","top","bottom" relative to the rect,
-        // or null if no collision.
         const nearestX = Math.max(rx, Math.min(ball.x, rx + rw));
         const nearestY = Math.max(ry, Math.min(ball.y, ry + rh));
         let dx = ball.x - nearestX;
@@ -444,7 +630,6 @@
         const distSq = dx * dx + dy * dy;
         if (distSq >= ball.r * ball.r) return null;
 
-        // If center is inside rect, use previous-position heuristic.
         if (dx === 0 && dy === 0) {
           const leftPen = (ball.x + ball.r) - rx;
           const rightPen = (rx + rw) - (ball.x - ball.r);
@@ -464,7 +649,6 @@
         ball.x += nx * overlap;
         ball.y += ny * overlap;
 
-        // Determine dominant side.
         if (Math.abs(dx) > Math.abs(dy)) {
           return dx > 0 ? "right" : "left";
         }
@@ -472,30 +656,31 @@
       }
 
       function isRedSide(segDir, hitSide) {
-        // hitSide is the side of the segment rectangle the ball contacted.
-        // Map to green/red based on segment facing direction.
-        if (segDir.x === 1) {
-          // Facing right: left=top (green), right=bottom (red)
-          if (hitSide === "bottom") return true;
-          if (hitSide === "top") return false;
-        } else if (segDir.x === -1) {
-          // Facing left: left=bottom (green), right=top (red)
-          if (hitSide === "top") return true;
-          if (hitSide === "bottom") return false;
-        } else if (segDir.y === -1) {
-          // Facing up: left=left (green), right=right (red)
-          if (hitSide === "right") return true;
-          if (hitSide === "left") return false;
-        } else if (segDir.y === 1) {
-          // Facing down: left=right (green), right=left (red)
-          if (hitSide === "left") return true;
-          if (hitSide === "right") return false;
+        // Map side to red/green, then flip if sidesFlipped is active.
+        let red = false;
+        if (segDir.x === 1) { // facing right: top is green, bottom is red
+          if (hitSide === "bottom") red = true;
+          else if (hitSide === "top") red = false;
+          else return false; // front/back
+        } else if (segDir.x === -1) { // facing left: bottom green, top red
+          if (hitSide === "top") red = true;
+          else if (hitSide === "bottom") red = false;
+          else return false;
+        } else if (segDir.y === -1) { // facing up: left green, right red
+          if (hitSide === "right") red = true;
+          else if (hitSide === "left") red = false;
+          else return false;
+        } else if (segDir.y === 1) { // facing down: right green, left red
+          if (hitSide === "left") red = true;
+          else if (hitSide === "right") red = false;
+          else return false;
+        } else {
+          return false;
         }
-        // Front/back or ambiguous: treat as safe bounce.
-        return false;
+        return sidesFlipped ? !red : red;
       }
 
-      function bounceBallFromSide(hitSide) {
+      function bounceBallFromSide(ball, hitSide) {
         if (hitSide === "left" || hitSide === "right") {
           ball.vx = -ball.vx;
         } else {
@@ -503,80 +688,117 @@
         }
       }
 
-      function stepBall() {
-        ball.x += ball.vx;
-        ball.y += ball.vy;
-
-        // Canvas walls
-        if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); }
-        if (ball.x + ball.r > SIZE) { ball.x = SIZE - ball.r; ball.vx = -Math.abs(ball.vx); }
-        if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); }
-        if (ball.y + ball.r > SIZE) { ball.y = SIZE - ball.r; ball.vy = -Math.abs(ball.vy); }
-
-        // Bricks
-        for (let i = 0; i < bricks.length; i++) {
-          const b = bricks[i];
-          if (!b.alive) continue;
-          if (!circleRectCollision(ball.x, ball.y, ball.r, b.x, b.y, b.w, b.h)) continue;
-          const hitSide = resolveBallRect(ball, b.x, b.y, b.w, b.h);
-          if (hitSide) {
-            b.alive = false;
-            score += 1;
-            if (score > best) { best = score; saveBest(best); }
-            updateHud();
-            bounceBallFromSide(hitSide);
-            break; // handle one brick per frame to avoid weirdness
-          }
-        }
-
-        // Core collision
-        const corePx = FIELD_OFFSET + CORE_X * GRID_SIZE;
-        const corePy = FIELD_OFFSET + CORE_Y * GRID_SIZE;
-        const coreSizePx = CORE_SIZE * GRID_SIZE;
-        if (circleRectCollision(ball.x, ball.y, ball.r, corePx, corePy, coreSizePx, coreSizePx)) {
-          loseLife("The ball hit the core.");
-          return;
-        }
-
-        // Snake segments
+      function getSnakeSegments() {
+        const segments = [];
         for (let i = 0; i < snake.length; i++) {
           const part = snake[i];
-          const rx = FIELD_OFFSET + part.x * GRID_SIZE;
-          const ry = FIELD_OFFSET + part.y * GRID_SIZE;
-          const rw = GRID_SIZE;
-          const rh = GRID_SIZE;
-          if (!circleRectCollision(ball.x, ball.y, ball.r, rx, ry, rw, rh)) continue;
-
-          const hitSide = resolveBallRect(ball, rx, ry, rw, rh);
-          if (!hitSide) continue;
-
           let segDir;
-          if (i === 0) {
-            segDir = direction;
-          } else {
+          if (i === 0) segDir = direction;
+          else {
             const ahead = snake[i - 1];
             segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
           }
-
-          if (isRedSide(segDir, hitSide)) {
-            loseLife("The ball hit the red side.");
-            return;
-          } else {
-            bounceBallFromSide(hitSide);
-            // Nudge ball a bit to avoid sticking.
-            ball.x += ball.vx * 0.5;
-            ball.y += ball.vy * 0.5;
-            // Green-side bounce counts as a bite.
-            growPending += 1;
-            score += 1;
-            if (score > best) { best = score; saveBest(best); }
-            updateHud();
-            return;
+          segments.push({ x: part.x, y: part.y, dir: segDir, mirror: false });
+        }
+        if (hasMirrorSnake) {
+          for (let i = 0; i < snake.length; i++) {
+            const part = snake[i];
+            let segDir;
+            if (i === 0) segDir = direction;
+            else {
+              const ahead = snake[i - 1];
+              segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
+            }
+            segments.push({
+              x: (TILE_COUNT - 1) - part.x,
+              y: (TILE_COUNT - 1) - part.y,
+              dir: { x: -segDir.x, y: -segDir.y },
+              mirror: true
+            });
           }
         }
+        return segments;
+      }
 
-        // Win condition: all bricks cleared
-        if (bricks.length > 0 && bricks.every(b => !b.alive)) {
+      function stepBalls() {
+        for (let bi = 0; bi < balls.length; bi++) {
+          const ball = balls[bi];
+          ball.x += ball.vx;
+          ball.y += ball.vy;
+
+          // Canvas walls
+          if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); ball.pierceLeft = 0; }
+          if (ball.x + ball.r > SIZE) { ball.x = SIZE - ball.r; ball.vx = -Math.abs(ball.vx); ball.pierceLeft = 0; }
+          if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); ball.pierceLeft = 0; }
+          if (ball.y + ball.r > SIZE) { ball.y = SIZE - ball.r; ball.vy = -Math.abs(ball.vy); ball.pierceLeft = 0; }
+
+          // Map blocks
+          for (let i = 0; i < mapBlocks.length; i++) {
+            const b = mapBlocks[i];
+            if (b.health <= 0) continue;
+            if (!circleRectCollision(ball.x, ball.y, ball.r, b.x, b.y, b.w, b.h)) continue;
+            const hitSide = resolveBallRect(ball, b.x, b.y, b.w, b.h);
+            if (!hitSide) continue;
+
+            b.health -= 1;
+            addScore(1);
+
+            if (b.health <= 0) {
+              // cleared
+            }
+
+            if (ball.pierce > 0 && ball.pierceLeft > 0) {
+              ball.pierceLeft -= 1;
+              // no bounce, pierce through
+            } else {
+              bounceBallFromSide(ball, hitSide);
+              ball.pierceLeft = ball.pierce; // reset piercing budget after a bounce
+            }
+            // don't break; allow multiple block interactions? safer to handle one per ball per frame
+            break;
+          }
+
+          // Core collision
+          const corePx = FIELD_OFFSET + CORE_X * GRID_SIZE;
+          const corePy = FIELD_OFFSET + CORE_Y * GRID_SIZE;
+          const coreSizePx = CORE_SIZE * GRID_SIZE;
+          if (circleRectCollision(ball.x, ball.y, ball.r, corePx, corePy, coreSizePx, coreSizePx)) {
+            loseLife("The ball hit the core.");
+            return;
+          }
+
+          // Snake segments (including mirror)
+          const segments = getSnakeSegments();
+          let hitSnake = false;
+          for (let i = 0; i < segments.length; i++) {
+            const seg = segments[i];
+            const rx = FIELD_OFFSET + seg.x * GRID_SIZE;
+            const ry = FIELD_OFFSET + seg.y * GRID_SIZE;
+            const rw = GRID_SIZE;
+            const rh = GRID_SIZE;
+            if (!circleRectCollision(ball.x, ball.y, ball.r, rx, ry, rw, rh)) continue;
+            const hitSide = resolveBallRect(ball, rx, ry, rw, rh);
+            if (!hitSide) continue;
+
+            if (isRedSide(seg.dir, hitSide)) {
+              loseLife("The ball hit the red side.");
+              return;
+            } else {
+              bounceBallFromSide(ball, hitSide);
+              ball.x += ball.vx * 0.5;
+              ball.y += ball.vy * 0.5;
+              ball.pierceLeft = ball.pierce;
+              growPending += 1;
+              addScore(1);
+              hitSnake = true;
+              break;
+            }
+          }
+          if (hitSnake) continue;
+        }
+
+        // Win condition: all map blocks cleared
+        if (mapBlocks.length > 0 && mapBlocks.every(b => b.health <= 0)) {
           winGame();
         }
       }
@@ -586,16 +808,13 @@
         ctx.fillStyle = "#fbfbf8";
         ctx.fillRect(0, 0, SIZE, SIZE);
 
-        // Outer area subtle frame
         ctx.strokeStyle = "#e6e6e1";
         ctx.lineWidth = 1;
         ctx.strokeRect(0.5, 0.5, SIZE - 1, SIZE - 1);
 
-        // Inner field background
         ctx.fillStyle = "#f7f7f4";
         ctx.fillRect(FIELD_OFFSET, FIELD_OFFSET, FIELD_SIZE, FIELD_SIZE);
 
-        // Inner grid
         ctx.strokeStyle = "#ececea";
         ctx.lineWidth = 1;
         for (let i = 0; i <= TILE_COUNT; i++) {
@@ -610,15 +829,14 @@
           ctx.stroke();
         }
 
-        // Inner field border
         ctx.strokeStyle = "#d8d8d2";
         ctx.strokeRect(FIELD_OFFSET + 0.5, FIELD_OFFSET + 0.5, FIELD_SIZE - 1, FIELD_SIZE - 1);
       }
 
-      function drawBricks() {
-        for (const b of bricks) {
-          if (!b.alive) continue;
-          ctx.fillStyle = "#cfcfca";
+      function drawMap() {
+        for (const b of mapBlocks) {
+          if (b.health <= 0) continue;
+          ctx.fillStyle = HEALTH_COLORS[b.health] || "#999";
           ctx.fillRect(b.x, b.y, b.w, b.h);
         }
       }
@@ -631,56 +849,98 @@
         ctx.fillRect(x, y, size, size);
       }
 
-      // No food: green-side bounces count as bites.
-
-      function drawSnake() {
-        for (let i = snake.length - 1; i >= 0; i--) {
-          const part = snake[i];
-          const x = FIELD_OFFSET + part.x * GRID_SIZE;
-          const y = FIELD_OFFSET + part.y * GRID_SIZE;
-          let segDir;
-          if (i === 0) {
-            segDir = direction;
-          } else {
-            const ahead = snake[i - 1];
-            segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
-          }
-          drawSnakeSegment(x, y, segDir);
+      function drawSnakeSegments(segments) {
+        for (let i = segments.length - 1; i >= 0; i--) {
+          const seg = segments[i];
+          const x = FIELD_OFFSET + seg.x * GRID_SIZE;
+          const y = FIELD_OFFSET + seg.y * GRID_SIZE;
+          drawSnakeSegment(x, y, seg.dir, seg.mirror);
         }
       }
 
-      function drawSnakeSegment(x, y, dir) {
+      function drawSnake() {
+        // Draw real snake
+        const real = [];
+        for (let i = 0; i < snake.length; i++) {
+          const part = snake[i];
+          let segDir;
+          if (i === 0) segDir = direction;
+          else {
+            const ahead = snake[i - 1];
+            segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
+          }
+          real.push({ x: part.x, y: part.y, dir: segDir, mirror: false });
+        }
+        drawSnakeSegments(real);
+
+        // Draw mirror snake
+        if (hasMirrorSnake) {
+          const mirrored = [];
+          for (let i = 0; i < snake.length; i++) {
+            const part = snake[i];
+            let segDir;
+            if (i === 0) segDir = direction;
+            else {
+              const ahead = snake[i - 1];
+              segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
+            }
+            mirrored.push({
+              x: (TILE_COUNT - 1) - part.x,
+              y: (TILE_COUNT - 1) - part.y,
+              dir: { x: -segDir.x, y: -segDir.y },
+              mirror: true
+            });
+          }
+          drawSnakeSegments(mirrored);
+        }
+      }
+
+      function drawSnakeSegment(x, y, dir, isMirror) {
         const half = GRID_SIZE / 2;
-        if (dir.x === 1) {
-          ctx.fillStyle = "#5fa86a"; ctx.fillRect(x, y, GRID_SIZE, half);
-          ctx.fillStyle = "#d46a6a"; ctx.fillRect(x, y + half, GRID_SIZE, half);
-        } else if (dir.x === -1) {
-          ctx.fillStyle = "#5fa86a"; ctx.fillRect(x, y + half, GRID_SIZE, half);
-          ctx.fillStyle = "#d46a6a"; ctx.fillRect(x, y, GRID_SIZE, half);
-        } else if (dir.y === -1) {
-          ctx.fillStyle = "#5fa86a"; ctx.fillRect(x, y, half, GRID_SIZE);
-          ctx.fillStyle = "#d46a6a"; ctx.fillRect(x + half, y, half, GRID_SIZE);
-        } else if (dir.y === 1) {
-          ctx.fillStyle = "#5fa86a"; ctx.fillRect(x + half, y, half, GRID_SIZE);
-          ctx.fillStyle = "#d46a6a"; ctx.fillRect(x, y, half, GRID_SIZE);
+        // Colors depend on flipped state. Mirror uses same visual mapping but dir is already mirrored.
+        let green = "#5fa86a";
+        let red = "#d46a6a";
+        if (sidesFlipped) {
+          const tmp = green; green = red; red = tmp;
+        }
+        // Make mirror slightly darker to distinguish.
+        if (isMirror) {
+          green = sidesFlipped ? "#c45f5f" : "#4f965a";
+          red = sidesFlipped ? "#4f965a" : "#c45f5f";
+        }
+
+        if (dir.x === 1) { // facing right: top green, bottom red
+          ctx.fillStyle = green; ctx.fillRect(x, y, GRID_SIZE, half);
+          ctx.fillStyle = red;   ctx.fillRect(x, y + half, GRID_SIZE, half);
+        } else if (dir.x === -1) { // facing left
+          ctx.fillStyle = green; ctx.fillRect(x, y + half, GRID_SIZE, half);
+          ctx.fillStyle = red;   ctx.fillRect(x, y, GRID_SIZE, half);
+        } else if (dir.y === -1) { // facing up
+          ctx.fillStyle = green; ctx.fillRect(x, y, half, GRID_SIZE);
+          ctx.fillStyle = red;   ctx.fillRect(x + half, y, half, GRID_SIZE);
+        } else if (dir.y === 1) { // facing down
+          ctx.fillStyle = green; ctx.fillRect(x + half, y, half, GRID_SIZE);
+          ctx.fillStyle = red;   ctx.fillRect(x, y, half, GRID_SIZE);
         } else {
           ctx.fillStyle = "#4a4a46"; ctx.fillRect(x, y, GRID_SIZE, GRID_SIZE);
         }
       }
 
-      function drawBall() {
-        ctx.fillStyle = "#1f1f1d";
-        ctx.beginPath();
-        ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
-        ctx.fill();
+      function drawBalls() {
+        for (const ball of balls) {
+          ctx.fillStyle = "#1f1f1d";
+          ctx.beginPath();
+          ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       function draw() {
         drawField();
-        drawBricks();
+        drawMap();
         drawCore();
         drawSnake();
-        drawBall();
+        drawBalls();
       }
 
       function loop(timestamp) {
@@ -688,16 +948,16 @@
         const delta = timestamp - lastTime;
         lastTime = timestamp;
 
-        if (running && !gameOver) {
+        if (running && !gameOver && !upgradePending) {
           accumulator += delta;
           if (accumulator > STEP_MS * 5) accumulator = STEP_MS * 5;
           while (accumulator >= STEP_MS) {
             stepSnake();
             accumulator -= STEP_MS;
-            if (gameOver || !running) { accumulator = 0; break; }
+            if (gameOver || !running || upgradePending) { accumulator = 0; break; }
           }
-          if (running && !gameOver) {
-            stepBall();
+          if (running && !gameOver && !upgradePending) {
+            stepBalls();
           }
         } else {
           accumulator = 0;
@@ -719,6 +979,19 @@
         }
       }, { passive: false });
 
+      // Mouse wheel zoom
+      const boardWrap = document.querySelector(".board-wrap");
+      let zoom = 1;
+      function applyZoom() {
+        boardWrap.style.transform = "scale(" + zoom.toFixed(3) + ")";
+      }
+      boardWrap.addEventListener("wheel", function (event) {
+        event.preventDefault();
+        const delta = event.deltaY < 0 ? 0.1 : -0.1;
+        zoom = Math.min(2.5, Math.max(0.5, zoom + delta));
+        applyZoom();
+      }, { passive: false });
+
       best = loadBest();
       reset(true);
       window.requestAnimationFrame(loop);
@@ -726,4 +999,3 @@
   </script>
 </body>
 </html>
-
