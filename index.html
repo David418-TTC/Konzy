@@ -3,999 +3,899 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Snakeout</title>
+  <title>Pixel Grid</title>
   <style>
     :root {
-      --bg: #f6f6f3;
-      --fg: #1f1f1d;
-      --muted: #6f6f6a;
-      --line: #d8d8d2;
-      --field: #fbfbf8;
+      --bg: #1a1a1e;
+      --panel: #242428;
+      --panel-2: #2d2d33;
+      --text: #e8e8ea;
+      --muted: #a0a0a8;
+      --accent: #7cc7ff;
+      --good: #57c27a;
     }
-
     * { box-sizing: border-box; }
-
     body {
       margin: 0;
       min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 20px;
-      background: var(--bg);
-      color: var(--fg);
-      font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-    }
-
-    .game { width: min(100%, 720px); }
-
-    .top {
       display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 16px;
-      margin-bottom: 10px;
-      flex-wrap: wrap;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 14px;
+      padding: 24px 16px 40px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      user-select: none;
     }
-
     h1 {
       margin: 0;
-      font-size: 18px;
-      font-weight: 600;
+      font-size: 22px;
+      font-weight: 650;
       letter-spacing: 0.02em;
     }
-
-    .stats {
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      align-items: center;
+      justify-content: center;
       font-size: 13px;
       color: var(--muted);
-      font-variant-numeric: tabular-nums;
     }
-
-    .stats strong { color: var(--fg); font-weight: 600; }
-
+    .topbar strong { color: var(--text); }
+    .pill {
+      background: #2a2a30;
+      border: 1px solid #3a3a42;
+      padding: 5px 10px;
+      border-radius: 999px;
+    }
     .board-wrap {
       position: relative;
-      border: 1px solid var(--line);
-      background: var(--field);
-      transform-origin: center center;
+      padding: 10px;
+      background: var(--panel);
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+      line-height: 0;
+      max-width: 100%;
     }
-
     canvas {
       display: block;
-      width: 100%;
+      border-radius: 4px;
+      cursor: crosshair;
+      max-width: 100%;
       height: auto;
-      aspect-ratio: 1 / 1;
     }
-
     .overlay {
       position: absolute;
-      inset: 0;
-      display: grid;
-      place-items: center;
-      background: rgba(246, 246, 243, 0.92);
+      inset: 10px;
+      background: rgba(20, 20, 24, 0.88);
+      border-radius: 6px;
+      display: none;
+      align-items: center;
+      justify-content: center;
       padding: 24px;
+      line-height: 1.4;
+    }
+    .overlay.show { display: flex; }
+    .overlay-card {
+      width: min(560px, 100%);
       text-align: center;
     }
-
-    .overlay.hidden { display: none; }
-
-    .overlay p {
-      margin: 0;
-      font-size: 14px;
-      line-height: 1.6;
+    .overlay-card h2 {
+      margin: 0 0 8px;
+      font-size: 24px;
+    }
+    .overlay-card p {
+      margin: 0 0 16px;
       color: var(--muted);
+      font-size: 14px;
     }
-
-    .overlay .status {
-      color: var(--fg);
-      margin-bottom: 6px;
-      font-size: 16px;
-    }
-
     .upgrade-choices {
-      display: none;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
       margin-top: 14px;
-      gap: 8px;
-      flex-direction: column;
-      align-items: stretch;
-      min-width: 240px;
     }
-
-    .upgrade-choices.visible { display: flex; }
-
     .upgrade-btn {
-      appearance: none;
-      border: 1px solid var(--line);
-      background: #fbfbf8;
-      color: var(--fg);
-      padding: 8px 10px;
+      background: #2f2f36;
+      color: var(--text);
+      border: 1px solid #4a4a55;
+      padding: 14px 12px;
+      border-radius: 10px;
       font: inherit;
-      font-size: 12px;
       cursor: pointer;
       text-align: left;
+      transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
     }
-
-    .upgrade-btn:hover { background: #efefeb; }
-    .upgrade-btn:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; }
-
-    .bottom {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      margin-top: 10px;
+    .upgrade-btn:hover {
+      background: #3a3a44;
+      border-color: #7cc7ff;
+      transform: translateY(-1px);
+    }
+    .upgrade-btn .u-name {
+      display: block;
+      font-weight: 650;
+      font-size: 14px;
+      margin-bottom: 4px;
+      color: #fff;
+    }
+    .upgrade-btn .u-desc {
+      display: block;
       font-size: 12px;
       color: var(--muted);
-      flex-wrap: wrap;
+      line-height: 1.35;
     }
-
+    .level-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .level-btn {
+      background: #2f2f36;
+      color: var(--text);
+      border: 1px solid #4a4a55;
+      padding: 12px 10px;
+      border-radius: 10px;
+      font: inherit;
+      cursor: pointer;
+      text-align: center;
+    }
+    .level-btn:hover:not(:disabled) {
+      background: #3a3a44;
+      border-color: #7cc7ff;
+    }
+    .level-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .level-btn .lvl-name { display: block; font-weight: 650; margin-bottom: 4px; }
+    .level-btn .lvl-meta { display: block; font-size: 12px; color: var(--muted); }
+    .level-btn.cleared { border-color: #3f7a55; }
+    .level-btn.cleared .lvl-meta { color: #8fd8a8; }
     .legend {
       display: flex;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      justify-content: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
       align-items: center;
       flex-wrap: wrap;
+      justify-content: center;
     }
-
-    .swatch {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      vertical-align: middle;
-      margin-right: 4px;
-    }
-
-    button#restart {
-      appearance: none;
-      border: none;
-      background: none;
-      padding: 0;
-      margin: 0;
-      color: var(--fg);
+    button.action {
+      background: #3a3a42;
+      color: var(--text);
+      border: 1px solid #555;
+      padding: 8px 14px;
+      border-radius: 6px;
       font: inherit;
-      font-size: 12px;
-      text-decoration: underline;
-      text-underline-offset: 3px;
+      font-size: 13px;
       cursor: pointer;
     }
-
-    button#restart:hover { color: #000; }
-    button#restart:focus-visible { outline: 1px solid var(--fg); outline-offset: 3px; }
+    button.action:hover { background: #4a4a54; }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 1.2em;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
-  <main class="game">
-    <div class="top">
-      <h1>Snakeout</h1>
-      <div class="stats">
-        Score <strong id="score">0</strong>
-        &nbsp; Core <strong id="lives">3</strong>
-        &nbsp; Best <strong id="best">0</strong>
-      </div>
-    </div>
+  <div style="text-align:center">
+    <h1>Pixel Grid</h1>
+    <p class="subtitle">Break every pixel. Clear a level to earn an upgrade.</p>
+  </div>
 
-    <div class="board-wrap">
-      <canvas id="board" width="720" height="720" aria-label="Snakeout game board" role="img"></canvas>
-      <div id="overlay" class="overlay">
-        <div>
-          <p id="overlay-status" class="status">Press an arrow key to start</p>
-          <p id="overlay-detail">Arrows/WASD move. Space flips sides. P pauses. Green-side bounce = bite. Red side or core costs a core life.</p>
-          <div id="upgrade-choices" class="upgrade-choices"></div>
-        </div>
-      </div>
-    </div>
+  <div class="topbar">
+    <span class="pill">Level: <strong id="levelLabel">1</strong></span>
+    <span class="pill">Pixels left: <strong id="pixelsLeft">0</strong></span>
+    <span class="pill">Damage: <strong id="statDamage">1</strong></span>
+    <span class="pill">Ball size: <strong id="statSize">6</strong></span>
+    <span class="pill">Speed: <strong id="statSpeed">5</strong></span>
+    <span class="pill">Balls: <strong id="statBalls">1</strong></span>
+  </div>
 
-    <div class="bottom">
-      <div class="legend">
-        <span><span class="swatch" style="background:#5fa86a"></span>Green: bounce + bite</span>
-        <span><span class="swatch" style="background:#d46a6a"></span>Red side / core: lose life</span>
-        <span>Space: flip sides</span>
-        <span>P: pause</span>
-      </div>
-      <button id="restart" type="button">Restart</button>
+  <div class="board-wrap">
+    <canvas id="game" width="550" height="550" aria-label="Pixel grid game" role="img"></canvas>
+    <div class="overlay" id="overlay">
+      <div class="overlay-card" id="overlayCard"></div>
     </div>
-  </main>
+  </div>
+
+  <div class="hint" id="hint">Aim with the mouse, then click to launch the ball.</div>
+
+  <div class="legend" id="legend"></div>
+
+  <div class="controls">
+    <button id="resetBall" class="action" type="button">Reset ball</button>
+    <button id="levelSelectBtn" class="action" type="button">Level select</button>
+    <button id="restartRun" class="action" type="button">Restart run</button>
+  </div>
 
   <script>
-    (function () {
-      "use strict";
+    // --- Level definitions (more pixels each level) ---
+    const LEVELS = [
+      { name: 'Level 1', cols: 25, rows: 25, hole: 5 },
+      { name: 'Level 2', cols: 31, rows: 31, hole: 5 },
+      { name: 'Level 3', cols: 37, rows: 37, hole: 5 },
+      { name: 'Level 4', cols: 43, rows: 43, hole: 5 },
+      { name: 'Level 5', cols: 49, rows: 49, hole: 5 }
+    ];
 
-      const canvas = document.getElementById("board");
-      const ctx = canvas.getContext("2d");
-      const scoreEl = document.getElementById("score");
-      const livesEl = document.getElementById("lives");
-      const bestEl = document.getElementById("best");
-      const overlay = document.getElementById("overlay");
-      const overlayStatus = document.getElementById("overlay-status");
-      const overlayDetail = document.getElementById("overlay-detail");
-      const upgradeChoicesEl = document.getElementById("upgrade-choices");
-      const restartBtn = document.getElementById("restart");
+    // --- Health colors (red = highest health 6) ---
+    const HEALTH_COLORS = {
+      6: { name: 'Red',    color: '#e53935' },
+      5: { name: 'Orange', color: '#fb8c00' },
+      4: { name: 'Yellow', color: '#fdd835' },
+      3: { name: 'Green',  color: '#43a047' },
+      2: { name: 'Blue',   color: '#1e88e5' },
+      1: { name: 'Purple', color: '#8e24aa' }
+    };
 
-      // Layout (scaled down for a bigger map)
-      const SIZE = canvas.width; // 720
-      const FIELD_OFFSET = 120;
-      const FIELD_SIZE = 480;
-      const GRID_SIZE = 12;
-      const TILE_COUNT = FIELD_SIZE / GRID_SIZE; // 40
-      const STEP_MS = 110;
-      const STORAGE_KEY = "snakeout-best";
+    // --- DOM ---
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const hintEl = document.getElementById('hint');
+    const legendEl = document.getElementById('legend');
+    const overlay = document.getElementById('overlay');
+    const overlayCard = document.getElementById('overlayCard');
+    const levelLabelEl = document.getElementById('levelLabel');
+    const pixelsLeftEl = document.getElementById('pixelsLeft');
+    const statDamageEl = document.getElementById('statDamage');
+    const statSizeEl = document.getElementById('statSize');
+    const statSpeedEl = document.getElementById('statSpeed');
+    const statBallsEl = document.getElementById('statBalls');
 
-      // Ball
-      const BALL_RADIUS = 4;
-      const BASE_BALL_SPEED = 2.4;
+    // --- Game state ---
+    let currentLevelIndex = 0;
+    let highestUnlocked = 0; // levels 0..highestUnlocked are unlocked
+    let clearedLevels = new Set();
 
-      // Core (3x3 block in the middle of the snake field)
-      const CORE_SIZE = 3;
-      const CORE_X = Math.floor((TILE_COUNT - CORE_SIZE) / 2);
-      const CORE_Y = Math.floor((TILE_COUNT - CORE_SIZE) / 2);
+    let grid = [];
+    let cols = 0;
+    let rows = 0;
+    let holeSize = 5;
+    let cellSize = 20;
+    let gap = 2;
+    let step = 22;
+    let gridW = 0;
+    let gridH = 0;
 
-      // Map block health colors (1-6): red, orange, yellow, green, blue, purple
-      const HEALTH_COLORS = {
-        1: "#d46a6a", // red
-        2: "#e09a5a", // orange
-        3: "#e2d06a", // yellow
-        4: "#6fb07a", // green
-        5: "#6a9fd4", // blue
-        6: "#9a7ad4"  // purple
-      };
+    // Player stats (modified by upgrades)
+    const BASE_STATS = { radius: 6, speed: 5, damage: 1, ballCount: 1 };
+    let stats = { ...BASE_STATS };
 
-      const DIRECTIONS = {
-        ArrowUp: { x: 0, y: -1 },
-        ArrowDown: { x: 0, y: 1 },
-        ArrowLeft: { x: -1, y: 0 },
-        ArrowRight: { x: 1, y: 0 },
-        w: { x: 0, y: -1 }, s: { x: 0, y: 1 }, a: { x: -1, y: 0 }, d: { x: 1, y: 0 },
-        W: { x: 0, y: -1 }, S: { x: 0, y: 1 }, A: { x: -1, y: 0 }, D: { x: 1, y: 0 }
-      };
+    // Balls
+    let balls = [];
+    let mouse = { x: 0, y: 0 };
 
-      let snake, direction, nextDirection;
-      let growPending;
-      let balls;
-      let mapBlocks;
-      let score, lives, best;
-      let running, gameOver, lastTime, accumulator;
-      let nextUpgradeScore;
-      let upgradePending;
-      let hasMirrorSnake;
-      let ballSpeedMultiplier;
-      let ballPiercing;
-      let sidesFlipped;
+    // Overlay mode: null | 'upgrades' | 'levels'
+    let overlayMode = null;
+    let pendingLevelAdvance = false; // true when we should show level select after upgrade
 
-      function loadBest() {
-        try {
-          const v = Number(localStorage.getItem(STORAGE_KEY));
-          return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
-        } catch (e) { return 0; }
+    function maxCanvasSize() {
+      // Fit within viewport while leaving room for UI
+      const maxW = Math.min(720, window.innerWidth - 56);
+      const maxH = Math.min(720, window.innerHeight - 320);
+      return Math.max(320, Math.min(maxW, maxH));
+    }
+
+    function configureLevel(levelIndex) {
+      const level = LEVELS[levelIndex];
+      cols = level.cols;
+      rows = level.rows;
+      holeSize = level.hole;
+
+      // Compute cell/gap to fit a target size
+      const target = maxCanvasSize();
+      gap = cols > 35 ? 1 : 2;
+      cellSize = Math.floor((target - (cols - 1) * gap) / cols);
+      cellSize = Math.max(8, Math.min(22, cellSize));
+      step = cellSize + gap;
+
+      gridW = cols * step - gap;
+      gridH = rows * step - gap;
+      canvas.width = gridW;
+      canvas.height = gridH;
+
+      mouse.x = gridW / 2;
+      mouse.y = gridH / 2;
+    }
+
+    function holeBounds() {
+      const startRow = Math.floor((rows - holeSize) / 2);
+      const startCol = Math.floor((cols - holeSize) / 2);
+      return { startRow, startCol, endRow: startRow + holeSize, endCol: startCol + holeSize };
+    }
+
+    function isInHole(r, c) {
+      const h = holeBounds();
+      return r >= h.startRow && r < h.endRow && c >= h.startCol && c < h.endCol;
+    }
+
+    function randomHealth() {
+      return Math.floor(Math.random() * 6) + 1;
+    }
+
+    function buildGrid() {
+      grid = [];
+      for (let r = 0; r < rows; r++) {
+        const row = [];
+        for (let c = 0; c < cols; c++) {
+          row.push(isInHole(r, c) ? null : randomHealth());
+        }
+        grid.push(row);
       }
+    }
 
-      function saveBest(v) {
-        try { localStorage.setItem(STORAGE_KEY, String(v)); } catch (e) {}
+    function countPixelsLeft() {
+      let n = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (grid[r][c] !== null) n++;
+        }
       }
+      return n;
+    }
 
-      function isCoreCell(x, y) {
-        return x >= CORE_X && x < CORE_X + CORE_SIZE && y >= CORE_Y && y < CORE_Y + CORE_SIZE;
+    function holeCenter() {
+      const h = holeBounds();
+      const holeX = h.startCol * step;
+      const holeY = h.startRow * step;
+      const holeW = holeSize * step - gap;
+      const holeH = holeSize * step - gap;
+      return { x: holeX + holeW / 2, y: holeY + holeH / 2 };
+    }
+
+    function resetBalls() {
+      const center = holeCenter();
+      balls = [{
+        x: center.x,
+        y: center.y,
+        vx: 0,
+        vy: 0,
+        moving: false
+      }];
+    }
+
+    function anyBallMoving() {
+      return balls.some(b => b.moving);
+    }
+
+    function allBallsReady() {
+      return balls.length > 0 && balls.every(b => !b.moving);
+    }
+
+    function updateHUD() {
+      levelLabelEl.textContent = `${currentLevelIndex + 1} / ${LEVELS.length}`;
+      pixelsLeftEl.textContent = String(countPixelsLeft());
+      statDamageEl.textContent = String(stats.damage);
+      statSizeEl.textContent = String(stats.radius);
+      statSpeedEl.textContent = String(stats.speed);
+      statBallsEl.textContent = String(stats.ballCount);
+    }
+
+    function showOverlay(html) {
+      overlayCard.innerHTML = html;
+      overlay.classList.add('show');
+    }
+
+    function hideOverlay() {
+      overlay.classList.remove('show');
+      overlayCard.innerHTML = '';
+      overlayMode = null;
+    }
+
+    // --- Upgrades ---
+    const UPGRADE_POOL = [
+      {
+        id: 'damage',
+        name: 'Power Hit',
+        desc: '+1 damage per hit. Break tough pixels faster.',
+        apply: () => { stats.damage += 1; }
+      },
+      {
+        id: 'speed',
+        name: 'Swift Ball',
+        desc: '+1 ball speed. Cover the grid more quickly.',
+        apply: () => { stats.speed += 1; }
+      },
+      {
+        id: 'size',
+        name: 'Big Ball',
+        desc: '+2 ball radius. Harder to miss.',
+        apply: () => { stats.radius = Math.min(14, stats.radius + 2); }
+      },
+      {
+        id: 'multiball',
+        name: 'Multi Ball',
+        desc: '+1 ball per launch. More chaos, more clears.',
+        apply: () => { stats.ballCount = Math.min(6, stats.ballCount + 1); }
       }
+    ];
 
-      function makeInitialSnake() {
-        const y = 2;
-        const x = 5;
-        return [
-          { x: x, y: y },
-          { x: x - 1, y: y },
-          { x: x - 2, y: y }
-        ];
+    function pickUpgradeChoices(count) {
+      // Offer 3 random distinct upgrades from the pool
+      const pool = UPGRADE_POOL.slice();
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
       }
+      return pool.slice(0, count);
+    }
 
-      function makeMap() {
-        const list = [];
-        const totalTiles = SIZE / GRID_SIZE; // 60
-        const fieldTileStart = FIELD_OFFSET / GRID_SIZE; // 10
-        const fieldTileEnd = fieldTileStart + TILE_COUNT; // 50
-        const corridor = 1;
+    function showUpgradeScreen() {
+      overlayMode = 'upgrades';
+      const choices = pickUpgradeChoices(3);
+      const levelNum = currentLevelIndex + 1;
+      const nextExists = currentLevelIndex < LEVELS.length - 1;
 
-        for (let ty = 0; ty < totalTiles; ty++) {
-          for (let tx = 0; tx < totalTiles; tx++) {
-            const inField = tx >= fieldTileStart && tx < fieldTileEnd && ty >= fieldTileStart && ty < fieldTileEnd;
-            if (inField) continue;
-            const inCorridor =
-              tx >= fieldTileStart - corridor && tx < fieldTileEnd + corridor &&
-              ty >= fieldTileStart - corridor && ty < fieldTileEnd + corridor;
-            if (inCorridor) continue;
+      let html = `
+        <h2>Level ${levelNum} cleared!</h2>
+        <p>Choose an upgrade. ${nextExists ? 'Then pick your next level.' : 'You cleared the final level!'}</p>
+        <div class="upgrade-choices">
+      `;
+      choices.forEach((u, idx) => {
+        html += `
+          <button class="upgrade-btn" data-upgrade="${idx}">
+            <span class="u-name">${u.name}</span>
+            <span class="u-desc">${u.desc}</span>
+          </button>
+        `;
+      });
+      html += `</div>`;
+      showOverlay(html);
 
-            const health = ((tx * 3 + ty * 5) % 6) + 1;
-            list.push({
-              x: tx * GRID_SIZE,
-              y: ty * GRID_SIZE,
-              w: GRID_SIZE,
-              h: GRID_SIZE,
-              health: health
-            });
+      overlayCard.querySelectorAll('[data-upgrade]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const choice = choices[Number(btn.getAttribute('data-upgrade'))];
+          choice.apply();
+          updateHUD();
+          if (pendingLevelAdvance) {
+            pendingLevelAdvance = false;
+            showLevelSelect();
+          } else {
+            hideOverlay();
+          }
+        });
+      });
+    }
+
+    // --- Level select ---
+    function showLevelSelect() {
+      overlayMode = 'levels';
+      let html = `<h2>Select a level</h2><p>More pixels, more chaos. Cleared levels can be replayed.</p>`;
+      html += `<div class="level-list">`;
+      LEVELS.forEach((lvl, i) => {
+        const locked = i > highestUnlocked;
+        const cleared = clearedLevels.has(i);
+        const status = locked ? 'Locked' : (cleared ? 'Cleared' : (i === highestUnlocked ? 'Unlocked' : 'Unlocked'));
+        const meta = `${lvl.cols}&times;${lvl.rows} grid`;
+        html += `
+          <button class="level-btn ${cleared ? 'cleared' : ''}" data-level="${i}" ${locked ? 'disabled' : ''}>
+            <span class="lvl-name">${lvl.name}</span>
+            <span class="lvl-meta">${meta} &bull; ${status}</span>
+          </button>
+        `;
+      });
+      html += `</div>`;
+      showOverlay(html);
+
+      overlayCard.querySelectorAll('[data-level]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-level'));
+          if (idx > highestUnlocked) return;
+          loadLevel(idx);
+          hideOverlay();
+        });
+      });
+    }
+
+    function loadLevel(index) {
+      currentLevelIndex = index;
+      configureLevel(index);
+      buildGrid();
+      resetBalls();
+      updateHUD();
+      hintEl.textContent = 'Aim with the mouse, then click to launch the ball.';
+      draw();
+    }
+
+    // --- Drawing ---
+    function roundRect(x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
+      ctx.closePath();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Background
+      ctx.fillStyle = '#1f1f23';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Draw cells
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = c * step;
+          const y = r * step;
+          const health = grid[r][c];
+          if (health === null) {
+            ctx.fillStyle = '#18181c';
+            ctx.fillRect(x, y, cellSize, cellSize);
+            ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1);
+          } else {
+            ctx.fillStyle = HEALTH_COLORS[health].color;
+            roundRect(x, y, cellSize, cellSize, Math.max(2, Math.floor(cellSize * 0.15)));
+            ctx.fill();
           }
         }
+      }
 
-        // Clear an opening near the ball spawn.
-        const spawnX = SIZE / 2;
-        const spawnY = FIELD_OFFSET - GRID_SIZE / 2;
-        return list.filter(b => {
-          const nearSpawn = Math.abs((b.x + b.w / 2) - spawnX) < GRID_SIZE * 3 && Math.abs((b.y + b.h / 2) - spawnY) < GRID_SIZE * 3;
-          return !nearSpawn;
+      // Aim line when ready (use the first/primary ball position)
+      const primary = balls[0];
+      if (primary && !primary.moving) {
+        const dx = mouse.x - primary.x;
+        const dy = mouse.y - primary.y;
+        const len = Math.sqrt(dx * dx + dy * dy);
+        if (len > 0.001) {
+          const nx = dx / len;
+          const ny = dy / len;
+          const aimLen = Math.max(45, Math.min(90, len));
+
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 5]);
+          ctx.beginPath();
+          ctx.moveTo(primary.x + nx * (stats.radius + 4), primary.y + ny * (stats.radius + 4));
+          ctx.lineTo(primary.x + nx * aimLen, primary.y + ny * aimLen);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Arrow head
+          const ax = primary.x + nx * aimLen;
+          const ay = primary.y + ny * aimLen;
+          const head = 7;
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(ax - nx * head - ny * head * 0.6, ay - ny * head + nx * head * 0.6);
+          ctx.lineTo(ax - nx * head + ny * head * 0.6, ay - ny * head - nx * head * 0.6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          // Show multiball spread preview
+          if (stats.ballCount > 1) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 5]);
+            const baseAngle = Math.atan2(ny, nx);
+            const spread = 0.18; // radians between balls
+            const mid = (stats.ballCount - 1) / 2;
+            for (let i = 0; i < stats.ballCount; i++) {
+              if (i === mid) continue;
+              const a = baseAngle + (i - mid) * spread;
+              const px = Math.cos(a);
+              const py = Math.sin(a);
+              ctx.beginPath();
+              ctx.moveTo(primary.x + px * (stats.radius + 4), primary.y + py * (stats.radius + 4));
+              ctx.lineTo(primary.x + px * (aimLen - 10), primary.y + py * (aimLen - 10));
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
+      }
+
+      // Draw balls
+      for (const b of balls) {
+        ctx.save();
+        ctx.fillStyle = '#f5f5f5';
+        ctx.shadowColor = 'rgba(255,255,255,0.45)';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, stats.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, stats.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // --- Ball launching ---
+    function launchBalls(targetX, targetY) {
+      if (!allBallsReady()) return;
+      const primary = balls[0];
+      const dx = targetX - primary.x;
+      const dy = targetY - primary.y;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      if (len < 0.001) return;
+
+      const baseAngle = Math.atan2(dy, dx);
+      const spread = 0.18;
+      const mid = (stats.ballCount - 1) / 2;
+      const center = { x: primary.x, y: primary.y };
+
+      balls = [];
+      for (let i = 0; i < stats.ballCount; i++) {
+        const a = baseAngle + (i - mid) * spread;
+        balls.push({
+          x: center.x,
+          y: center.y,
+          vx: Math.cos(a) * stats.speed,
+          vy: Math.sin(a) * stats.speed,
+          moving: true
         });
       }
+      hintEl.textContent = 'Smash the pixels! Use "Reset ball" to aim again.';
+    }
 
-      function makeBall(angleOffset, x, y, vx, vy) {
-        const speed = BASE_BALL_SPEED * ballSpeedMultiplier;
-        let bvx, bvy;
-        if (vx != null && vy != null) {
-          const len = Math.sqrt(vx * vx + vy * vy) || 1;
-          bvx = (vx / len) * speed;
-          bvy = (vy / len) * speed;
-        } else {
-          // Default: launch upward, away from the core.
-          const angle = (-Math.PI / 2) + (Math.random() * 0.5 - 0.25) + (angleOffset || 0);
-          bvx = Math.cos(angle) * speed;
-          bvy = Math.sin(angle) * speed;
-        }
-        return {
-          x: x != null ? x : SIZE / 2,
-          y: y != null ? y : FIELD_OFFSET - GRID_SIZE / 2,
-          vx: bvx,
-          vy: bvy,
-          r: BALL_RADIUS,
-          pierce: ballPiercing,
-          pierceLeft: 0
-        };
+    // --- Collision ---
+    function circleRectCollision(cx, cy, radius, rect) {
+      const nearestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+      const nearestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+      const dx = cx - nearestX;
+      const dy = cy - nearestY;
+      const distSq = dx * dx + dy * dy;
+      if (distSq > radius * radius) return null;
+
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.0001) {
+        return { nx: dx / dist, ny: dy / dist, overlap: radius - dist };
       }
+      // Center inside rect: pick shallowest axis
+      const left = cx - rect.x;
+      const right = (rect.x + rect.w) - cx;
+      const top = cy - rect.y;
+      const bottom = (rect.y + rect.h) - cy;
+      const minOverlap = Math.min(left, right, top, bottom);
+      if (minOverlap === left) return { nx: -1, ny: 0, overlap: radius + left };
+      if (minOverlap === right) return { nx: 1, ny: 0, overlap: radius + right };
+      if (minOverlap === top) return { nx: 0, ny: -1, overlap: radius + top };
+      return { nx: 0, ny: 1, overlap: radius + bottom };
+    }
 
-      function resetBalls() {
-        // Start the ball from the snake (paddle), heading toward the outer wall (away from core).
-        const head = snake[0];
-        const headCx = FIELD_OFFSET + head.x * GRID_SIZE + GRID_SIZE / 2;
-        const headCy = FIELD_OFFSET + head.y * GRID_SIZE + GRID_SIZE / 2;
-        const coreCx = FIELD_OFFSET + CORE_X * GRID_SIZE + (CORE_SIZE * GRID_SIZE) / 2;
-        const coreCy = FIELD_OFFSET + CORE_Y * GRID_SIZE + (CORE_SIZE * GRID_SIZE) / 2;
+    function damageCell(r, c, amount) {
+      if (grid[r][c] === null) return;
+      grid[r][c] -= amount;
+      if (grid[r][c] <= 0) grid[r][c] = null;
+    }
 
-        let dx = headCx - coreCx;
-        let dy = headCy - coreCy;
-        const len = Math.sqrt(dx * dx + dy * dy) || 1;
-        dx /= len;
-        dy /= len;
+    function stepBalls() {
+      if (overlayMode) return; // paused while overlay is shown
 
-        // Place the ball just outside the snake head, toward the wall.
-        const spawnX = headCx + dx * (GRID_SIZE + BALL_RADIUS + 2);
-        const spawnY = headCy + dy * (GRID_SIZE + BALL_RADIUS + 2);
+      for (const b of balls) {
+        if (!b.moving) continue;
 
-        balls = [makeBall((Math.random() * 0.4 - 0.2), spawnX, spawnY, dx, dy)];
-      }
+        const speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy) || stats.speed;
+        const substeps = Math.max(1, Math.ceil(speed / Math.max(2, stats.radius * 0.7)));
+        for (let s = 0; s < substeps; s++) {
+          b.x += b.vx / substeps;
+          b.y += b.vy / substeps;
 
-      function reset(full) {
-        snake = makeInitialSnake();
-        direction = { x: 1, y: 0 };
-        nextDirection = { x: 1, y: 0 };
-        growPending = 0;
-        score = 0;
-        lives = 3;
-        nextUpgradeScore = 25;
-        upgradePending = false;
-        hasMirrorSnake = false;
-        ballSpeedMultiplier = 1;
-        ballPiercing = 0;
-        sidesFlipped = false;
-        mapBlocks = makeMap();
-        resetBalls();
-        running = false;
-        gameOver = false;
-        lastTime = 0;
-        accumulator = 0;
-        hideUpgradeChoices();
-        updateHud();
-        showOverlay("Press an arrow key to start", "Arrows/WASD move. Space flips sides. P pauses. Green-side bounce = bite. Red side or core costs a core life.");
-        draw();
-      }
-
-      function updateHud() {
-        scoreEl.textContent = String(score);
-        livesEl.textContent = String(lives);
-        bestEl.textContent = String(best);
-      }
-
-      function showOverlay(status, detail) {
-        overlayStatus.textContent = status;
-        overlayDetail.textContent = detail;
-        overlay.classList.remove("hidden");
-      }
-
-      function hideOverlay() {
-        overlay.classList.add("hidden");
-      }
-
-      function hideUpgradeChoices() {
-        upgradeChoicesEl.innerHTML = "";
-        upgradeChoicesEl.classList.remove("visible");
-      }
-
-      function start() {
-        if (gameOver) {
-          reset(true);
-        }
-        if (!running && !upgradePending) {
-          running = true;
-          hideOverlay();
-        }
-      }
-
-      function togglePause() {
-        if (gameOver || upgradePending) return;
-        running = !running;
-        if (running) hideOverlay();
-        else showOverlay("Paused", "Press P to resume. Space flips sides.");
-      }
-
-      function flipSides() {
-        if (gameOver) return;
-        sidesFlipped = !sidesFlipped;
-      }
-
-      function setDirection(newDir) {
-        if (newDir.x === -direction.x && newDir.y === -direction.y) return;
-        nextDirection = newDir;
-      }
-
-      function handleKey(event) {
-        const key = event.key;
-
-        if (key === " " || key === "Spacebar") {
-          event.preventDefault();
-          if (upgradePending) return;
-          if (!running && !gameOver) start();
-          flipSides();
-          return;
-        }
-
-        if (key === "p" || key === "P") {
-          event.preventDefault();
-          if (upgradePending) return;
-          if (gameOver) { reset(true); start(); return; }
-          if (!running && score === 0 && lives === 3 && snake.length === 3 && direction.x === 1 && direction.y === 0) {
-            start();
-          } else {
-            togglePause();
+          // Wall collisions
+          if (b.x - stats.radius < 0) {
+            b.x = stats.radius;
+            b.vx = Math.abs(b.vx);
           }
-          return;
-        }
+          if (b.x + stats.radius > gridW) {
+            b.x = gridW - stats.radius;
+            b.vx = -Math.abs(b.vx);
+          }
+          if (b.y - stats.radius < 0) {
+            b.y = stats.radius;
+            b.vy = Math.abs(b.vy);
+          }
+          if (b.y + stats.radius > gridH) {
+            b.y = gridH - stats.radius;
+            b.vy = -Math.abs(b.vy);
+          }
 
-        const dir = DIRECTIONS[key];
-        if (!dir) return;
-        event.preventDefault();
-        if (upgradePending) return;
-        setDirection(dir);
-        if (!running && !gameOver) start();
-      }
+          // Cell collisions (pick the deepest overlap to resolve cleanly)
+          const minCol = Math.max(0, Math.floor((b.x - stats.radius) / step));
+          const maxCol = Math.min(cols - 1, Math.floor((b.x + stats.radius) / step));
+          const minRow = Math.max(0, Math.floor((b.y - stats.radius) / step));
+          const maxRow = Math.min(rows - 1, Math.floor((b.y + stats.radius) / step));
 
-      function addScore(points) {
-        score += points;
-        if (score > best) { best = score; saveBest(best); }
-        updateHud();
-        maybeOfferUpgrade();
-      }
-
-      function maybeOfferUpgrade() {
-        if (upgradePending) return;
-        if (score < nextUpgradeScore) return;
-        upgradePending = true;
-        running = false;
-        showUpgradeChoices();
-      }
-
-      function showUpgradeChoices() {
-        showOverlay("Upgrade", "Choose one upgrade. (Game paused)");
-        upgradeChoicesEl.innerHTML = "";
-
-        const options = [
-          {
-            id: "double-balls",
-            label: "Double the balls",
-            apply: function () {
-              const clones = [];
-              for (const b of balls) {
-                const speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy) || (BASE_BALL_SPEED * ballSpeedMultiplier);
-                const clone = {
-                  x: b.x,
-                  y: b.y,
-                  vx: -b.vx || speed * 0.7,
-                  vy: b.vy === 0 ? -speed : -b.vy,
-                  r: b.r,
-                  pierce: b.pierce,
-                  pierceLeft: 0
-                };
-                clones.push(clone);
-              }
-              balls = balls.concat(clones);
-            }
-          },
-          {
-            id: "mirror-snake",
-            label: "Create a mirror snake on the opposite side",
-            apply: function () { hasMirrorSnake = true; }
-          },
-          {
-            id: "speed-balls",
-            label: "Speed up the balls",
-            apply: function () {
-              ballSpeedMultiplier *= 1.25;
-              for (const b of balls) {
-                b.vx *= 1.25;
-                b.vy *= 1.25;
-              }
-            }
-          },
-          {
-            id: "piercing",
-            label: "Give the balls piercing +1",
-            apply: function () {
-              ballPiercing += 1;
-              for (const b of balls) {
-                b.pierce += 1;
-                b.pierceLeft = Math.max(b.pierceLeft, b.pierce);
+          let hit = null;
+          let bestOverlap = -Infinity;
+          for (let r = minRow; r <= maxRow; r++) {
+            for (let c = minCol; c <= maxCol; c++) {
+              if (grid[r][c] === null) continue;
+              const rect = { x: c * step, y: r * step, w: cellSize, h: cellSize };
+              const colInfo = circleRectCollision(b.x, b.y, stats.radius, rect);
+              if (colInfo && colInfo.overlap > bestOverlap) {
+                bestOverlap = colInfo.overlap;
+                hit = { r, c, nx: colInfo.nx, ny: colInfo.ny, overlap: colInfo.overlap };
               }
             }
           }
-        ];
 
-        const filtered = options.filter(opt => !(opt.id === "mirror-snake" && hasMirrorSnake));
-        for (const opt of filtered) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "upgrade-btn";
-          btn.textContent = opt.label;
-          btn.addEventListener("click", function () {
-            opt.apply();
-            hideUpgradeChoices();
-            upgradePending = false;
-            nextUpgradeScore += 25;
-            hideOverlay();
-            running = true;
-          });
-          upgradeChoicesEl.appendChild(btn);
-        }
-        upgradeChoicesEl.classList.add("visible");
-      }
+          if (hit) {
+            damageCell(hit.r, hit.c, stats.damage);
 
-      function stepSnake() {
-        direction = nextDirection;
-        const head = snake[0];
-        const newHead = { x: head.x + direction.x, y: head.y + direction.y };
+            // Resolve position
+            b.x += hit.nx * hit.overlap;
+            b.y += hit.ny * hit.overlap;
 
-        const hitWall = newHead.x < 0 || newHead.y < 0 || newHead.x >= TILE_COUNT || newHead.y >= TILE_COUNT;
-        if (hitWall) { loseLife("Snake hit the wall."); return; }
-
-        if (isCoreCell(newHead.x, newHead.y)) { loseLife("Snake hit the core."); return; }
-
-        const willGrow = growPending > 0;
-        const bodyToCheck = willGrow ? snake : snake.slice(0, -1);
-        const hitSelf = bodyToCheck.some(p => p.x === newHead.x && p.y === newHead.y);
-        if (hitSelf) { loseLife("Snake hit itself."); return; }
-
-        // Mirror snake collision check (mirror occupies opposite cells)
-        if (hasMirrorSnake) {
-          const mirrorSet = new Set(snake.map(p => ((TILE_COUNT - 1 - p.x) + "," + (TILE_COUNT - 1 - p.y))));
-          if (mirrorSet.has(newHead.x + "," + newHead.y)) { loseLife("Snake hit the mirror snake."); return; }
-          if (isCoreCell((TILE_COUNT - 1 - newHead.x), (TILE_COUNT - 1 - newHead.y))) {
-            // mirrored head would enter core too only if core is centered oddly; harmless check
-          }
-        }
-
-        snake.unshift(newHead);
-        if (willGrow) {
-          growPending -= 1;
-        } else {
-          snake.pop();
-        }
-      }
-
-      function loseLife(reason) {
-        lives -= 1;
-        updateHud();
-        if (lives <= 0) {
-          running = false;
-          gameOver = true;
-          showOverlay("Game over", reason + " Score " + score + ". Press P or Restart.");
-          return;
-        }
-        snake = makeInitialSnake();
-        direction = { x: 1, y: 0 };
-        nextDirection = { x: 1, y: 0 };
-        growPending = 0;
-        resetBalls();
-        running = false;
-        showOverlay("Life lost", reason + " Press an arrow key to continue.");
-      }
-
-      function winGame() {
-        running = false;
-        gameOver = true;
-        showOverlay("You cleared the map", "Score " + score + ". Press P or Restart.");
-      }
-
-      function circleRectCollision(cx, cy, r, rx, ry, rw, rh) {
-        const nearestX = Math.max(rx, Math.min(cx, rx + rw));
-        const nearestY = Math.max(ry, Math.min(cy, ry + rh));
-        const dx = cx - nearestX;
-        const dy = cy - nearestY;
-        return (dx * dx + dy * dy) < r * r;
-      }
-
-      function resolveBallRect(ball, rx, ry, rw, rh) {
-        const nearestX = Math.max(rx, Math.min(ball.x, rx + rw));
-        const nearestY = Math.max(ry, Math.min(ball.y, ry + rh));
-        let dx = ball.x - nearestX;
-        let dy = ball.y - nearestY;
-        const distSq = dx * dx + dy * dy;
-        if (distSq >= ball.r * ball.r) return null;
-
-        if (dx === 0 && dy === 0) {
-          const leftPen = (ball.x + ball.r) - rx;
-          const rightPen = (rx + rw) - (ball.x - ball.r);
-          const topPen = (ball.y + ball.r) - ry;
-          const bottomPen = (ry + rh) - (ball.y - ball.r);
-          const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
-          if (minPen === leftPen) { ball.x = rx - ball.r; return "left"; }
-          if (minPen === rightPen) { ball.x = rx + rw + ball.r; return "right"; }
-          if (minPen === topPen) { ball.y = ry - ball.r; return "top"; }
-          ball.y = ry + rh + ball.r; return "bottom";
-        }
-
-        const dist = Math.sqrt(distSq);
-        const overlap = ball.r - dist;
-        const nx = dx / dist;
-        const ny = dy / dist;
-        ball.x += nx * overlap;
-        ball.y += ny * overlap;
-
-        if (Math.abs(dx) > Math.abs(dy)) {
-          return dx > 0 ? "right" : "left";
-        }
-        return dy > 0 ? "bottom" : "top";
-      }
-
-      function isRedSide(segDir, hitSide) {
-        // Map side to red/green, then flip if sidesFlipped is active.
-        let red = false;
-        if (segDir.x === 1) { // facing right: top is green, bottom is red
-          if (hitSide === "bottom") red = true;
-          else if (hitSide === "top") red = false;
-          else return false; // front/back
-        } else if (segDir.x === -1) { // facing left: bottom green, top red
-          if (hitSide === "top") red = true;
-          else if (hitSide === "bottom") red = false;
-          else return false;
-        } else if (segDir.y === -1) { // facing up: left green, right red
-          if (hitSide === "right") red = true;
-          else if (hitSide === "left") red = false;
-          else return false;
-        } else if (segDir.y === 1) { // facing down: right green, left red
-          if (hitSide === "left") red = true;
-          else if (hitSide === "right") red = false;
-          else return false;
-        } else {
-          return false;
-        }
-        return sidesFlipped ? !red : red;
-      }
-
-      function bounceBallFromSide(ball, hitSide) {
-        if (hitSide === "left" || hitSide === "right") {
-          ball.vx = -ball.vx;
-        } else {
-          ball.vy = -ball.vy;
-        }
-      }
-
-      function getSnakeSegments() {
-        const segments = [];
-        for (let i = 0; i < snake.length; i++) {
-          const part = snake[i];
-          let segDir;
-          if (i === 0) segDir = direction;
-          else {
-            const ahead = snake[i - 1];
-            segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
-          }
-          segments.push({ x: part.x, y: part.y, dir: segDir, mirror: false });
-        }
-        if (hasMirrorSnake) {
-          for (let i = 0; i < snake.length; i++) {
-            const part = snake[i];
-            let segDir;
-            if (i === 0) segDir = direction;
-            else {
-              const ahead = snake[i - 1];
-              segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
-            }
-            segments.push({
-              x: (TILE_COUNT - 1) - part.x,
-              y: (TILE_COUNT - 1) - part.y,
-              dir: { x: -segDir.x, y: -segDir.y },
-              mirror: true
-            });
-          }
-        }
-        return segments;
-      }
-
-      function stepBalls() {
-        for (let bi = 0; bi < balls.length; bi++) {
-          const ball = balls[bi];
-          ball.x += ball.vx;
-          ball.y += ball.vy;
-
-          // Canvas walls
-          if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); ball.pierceLeft = 0; }
-          if (ball.x + ball.r > SIZE) { ball.x = SIZE - ball.r; ball.vx = -Math.abs(ball.vx); ball.pierceLeft = 0; }
-          if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); ball.pierceLeft = 0; }
-          if (ball.y + ball.r > SIZE) { ball.y = SIZE - ball.r; ball.vy = -Math.abs(ball.vy); ball.pierceLeft = 0; }
-
-          // Map blocks
-          for (let i = 0; i < mapBlocks.length; i++) {
-            const b = mapBlocks[i];
-            if (b.health <= 0) continue;
-            if (!circleRectCollision(ball.x, ball.y, ball.r, b.x, b.y, b.w, b.h)) continue;
-            const hitSide = resolveBallRect(ball, b.x, b.y, b.w, b.h);
-            if (!hitSide) continue;
-
-            b.health -= 1;
-            addScore(1);
-
-            if (b.health <= 0) {
-              // cleared
-            }
-
-            if (ball.pierce > 0 && ball.pierceLeft > 0) {
-              ball.pierceLeft -= 1;
-              // no bounce, pierce through
-            } else {
-              bounceBallFromSide(ball, hitSide);
-              ball.pierceLeft = ball.pierce; // reset piercing budget after a bounce
-            }
-            // don't break; allow multiple block interactions? safer to handle one per ball per frame
-            break;
-          }
-
-          // Core collision
-          const corePx = FIELD_OFFSET + CORE_X * GRID_SIZE;
-          const corePy = FIELD_OFFSET + CORE_Y * GRID_SIZE;
-          const coreSizePx = CORE_SIZE * GRID_SIZE;
-          if (circleRectCollision(ball.x, ball.y, ball.r, corePx, corePy, coreSizePx, coreSizePx)) {
-            loseLife("The ball hit the core.");
-            return;
-          }
-
-          // Snake segments (including mirror)
-          const segments = getSnakeSegments();
-          let hitSnake = false;
-          for (let i = 0; i < segments.length; i++) {
-            const seg = segments[i];
-            const rx = FIELD_OFFSET + seg.x * GRID_SIZE;
-            const ry = FIELD_OFFSET + seg.y * GRID_SIZE;
-            const rw = GRID_SIZE;
-            const rh = GRID_SIZE;
-            if (!circleRectCollision(ball.x, ball.y, ball.r, rx, ry, rw, rh)) continue;
-            const hitSide = resolveBallRect(ball, rx, ry, rw, rh);
-            if (!hitSide) continue;
-
-            if (isRedSide(seg.dir, hitSide)) {
-              loseLife("The ball hit the red side.");
-              return;
-            } else {
-              bounceBallFromSide(ball, hitSide);
-              ball.x += ball.vx * 0.5;
-              ball.y += ball.vy * 0.5;
-              ball.pierceLeft = ball.pierce;
-              growPending += 1;
-              addScore(1);
-              hitSnake = true;
-              break;
+            // Reflect velocity
+            const dot = b.vx * hit.nx + b.vy * hit.ny;
+            if (dot < 0) {
+              b.vx = b.vx - 2 * dot * hit.nx;
+              b.vy = b.vy - 2 * dot * hit.ny;
             }
           }
-          if (hitSnake) continue;
         }
 
-        // Win condition: all map blocks cleared
-        if (mapBlocks.length > 0 && mapBlocks.every(b => b.health <= 0)) {
-          winGame();
-        }
-      }
-
-      function drawField() {
-        ctx.clearRect(0, 0, SIZE, SIZE);
-        ctx.fillStyle = "#fbfbf8";
-        ctx.fillRect(0, 0, SIZE, SIZE);
-
-        ctx.strokeStyle = "#e6e6e1";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(0.5, 0.5, SIZE - 1, SIZE - 1);
-
-        ctx.fillStyle = "#f7f7f4";
-        ctx.fillRect(FIELD_OFFSET, FIELD_OFFSET, FIELD_SIZE, FIELD_SIZE);
-
-        ctx.strokeStyle = "#ececea";
-        ctx.lineWidth = 1;
-        for (let i = 0; i <= TILE_COUNT; i++) {
-          const p = FIELD_OFFSET + i * GRID_SIZE + 0.5;
-          ctx.beginPath();
-          ctx.moveTo(p, FIELD_OFFSET);
-          ctx.lineTo(p, FIELD_OFFSET + FIELD_SIZE);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(FIELD_OFFSET, p);
-          ctx.lineTo(FIELD_OFFSET + FIELD_SIZE, p);
-          ctx.stroke();
-        }
-
-        ctx.strokeStyle = "#d8d8d2";
-        ctx.strokeRect(FIELD_OFFSET + 0.5, FIELD_OFFSET + 0.5, FIELD_SIZE - 1, FIELD_SIZE - 1);
-      }
-
-      function drawMap() {
-        for (const b of mapBlocks) {
-          if (b.health <= 0) continue;
-          ctx.fillStyle = HEALTH_COLORS[b.health] || "#999";
-          ctx.fillRect(b.x, b.y, b.w, b.h);
+        // Keep speed constant
+        const vlen = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+        if (vlen > 0.0001) {
+          b.vx = (b.vx / vlen) * stats.speed;
+          b.vy = (b.vy / vlen) * stats.speed;
         }
       }
 
-      function drawCore() {
-        const x = FIELD_OFFSET + CORE_X * GRID_SIZE;
-        const y = FIELD_OFFSET + CORE_Y * GRID_SIZE;
-        const size = CORE_SIZE * GRID_SIZE;
-        ctx.fillStyle = "#d46a6a";
-        ctx.fillRect(x, y, size, size);
+      // Check level clear
+      const remaining = countPixelsLeft();
+      if (remaining === 0) {
+        handleLevelClear();
+      } else {
+        // Update HUD occasionally-lightweight enough to do every frame
+        pixelsLeftEl.textContent = String(remaining);
+      }
+    }
+
+    function handleLevelClear() {
+      // Stop balls
+      balls.forEach(b => { b.moving = false; b.vx = 0; b.vy = 0; });
+
+      const wasFirstClear = !clearedLevels.has(currentLevelIndex);
+      clearedLevels.add(currentLevelIndex);
+
+      // Unlock next level
+      if (currentLevelIndex + 1 < LEVELS.length) {
+        highestUnlocked = Math.max(highestUnlocked, currentLevelIndex + 1);
       }
 
-      function drawSnakeSegments(segments) {
-        for (let i = segments.length - 1; i >= 0; i--) {
-          const seg = segments[i];
-          const x = FIELD_OFFSET + seg.x * GRID_SIZE;
-          const y = FIELD_OFFSET + seg.y * GRID_SIZE;
-          drawSnakeSegment(x, y, seg.dir, seg.mirror);
-        }
+      updateHUD();
+      hintEl.textContent = wasFirstClear ? 'Level cleared! Pick an upgrade.' : 'Level cleared!';
+
+      // Always offer an upgrade on clear (per prompt). Then show level select.
+      pendingLevelAdvance = true;
+      showUpgradeScreen();
+    }
+
+    function loop() {
+      stepBalls();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // --- Input ---
+    function getMousePos(evt) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      return {
+        x: (evt.clientX - rect.left) * scaleX,
+        y: (evt.clientY - rect.top) * scaleY
+      };
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      const pos = getMousePos(e);
+      mouse.x = pos.x;
+      mouse.y = pos.y;
+    });
+
+    canvas.addEventListener('click', (e) => {
+      if (overlayMode) return;
+      const pos = getMousePos(e);
+      mouse.x = pos.x;
+      mouse.y = pos.y;
+      launchBalls(pos.x, pos.y);
+    });
+
+    // Touch support
+    canvas.addEventListener('touchmove', (e) => {
+      if (!e.touches.length) return;
+      const t = e.touches[0];
+      const pos = getMousePos(t);
+      mouse.x = pos.x;
+      mouse.y = pos.y;
+      e.preventDefault();
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', (e) => {
+      if (!overlayMode) {
+        launchBalls(mouse.x, mouse.y);
       }
+      e.preventDefault();
+    }, { passive: false });
 
-      function drawSnake() {
-        // Draw real snake
-        const real = [];
-        for (let i = 0; i < snake.length; i++) {
-          const part = snake[i];
-          let segDir;
-          if (i === 0) segDir = direction;
-          else {
-            const ahead = snake[i - 1];
-            segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
-          }
-          real.push({ x: part.x, y: part.y, dir: segDir, mirror: false });
-        }
-        drawSnakeSegments(real);
+    // --- Controls ---
+    document.getElementById('resetBall').addEventListener('click', () => {
+      if (overlayMode) return;
+      resetBalls();
+      hintEl.textContent = 'Aim with the mouse, then click to launch the ball.';
+    });
 
-        // Draw mirror snake
-        if (hasMirrorSnake) {
-          const mirrored = [];
-          for (let i = 0; i < snake.length; i++) {
-            const part = snake[i];
-            let segDir;
-            if (i === 0) segDir = direction;
-            else {
-              const ahead = snake[i - 1];
-              segDir = { x: Math.sign(ahead.x - part.x), y: Math.sign(ahead.y - part.y) };
-            }
-            mirrored.push({
-              x: (TILE_COUNT - 1) - part.x,
-              y: (TILE_COUNT - 1) - part.y,
-              dir: { x: -segDir.x, y: -segDir.y },
-              mirror: true
-            });
-          }
-          drawSnakeSegments(mirrored);
-        }
+    document.getElementById('levelSelectBtn').addEventListener('click', () => {
+      // Allow opening level select anytime (pauses action)
+      showLevelSelect();
+    });
+
+    document.getElementById('restartRun').addEventListener('click', () => {
+      if (!confirm('Restart the whole run? This resets upgrades and level progress.')) return;
+      stats = { ...BASE_STATS };
+      highestUnlocked = 0;
+      clearedLevels = new Set();
+      hideOverlay();
+      loadLevel(0);
+    });
+
+    // --- Legend ---
+    function buildLegend() {
+      legendEl.innerHTML = '';
+      for (let health = 6; health >= 1; health--) {
+        const info = HEALTH_COLORS[health];
+        const item = document.createElement('div');
+        item.className = 'legend-item';
+        const swatch = document.createElement('span');
+        swatch.className = 'swatch';
+        swatch.style.backgroundColor = info.color;
+        const label = document.createElement('span');
+        label.textContent = `${info.name} = ${health}`;
+        item.appendChild(swatch);
+        item.appendChild(label);
+        legendEl.appendChild(item);
       }
+    }
 
-      function drawSnakeSegment(x, y, dir, isMirror) {
-        const half = GRID_SIZE / 2;
-        // Colors depend on flipped state. Mirror uses same visual mapping but dir is already mirrored.
-        let green = "#5fa86a";
-        let red = "#d46a6a";
-        if (sidesFlipped) {
-          const tmp = green; green = red; red = tmp;
-        }
-        // Make mirror slightly darker to distinguish.
-        if (isMirror) {
-          green = sidesFlipped ? "#c45f5f" : "#4f965a";
-          red = sidesFlipped ? "#4f965a" : "#c45f5f";
-        }
-
-        if (dir.x === 1) { // facing right: top green, bottom red
-          ctx.fillStyle = green; ctx.fillRect(x, y, GRID_SIZE, half);
-          ctx.fillStyle = red;   ctx.fillRect(x, y + half, GRID_SIZE, half);
-        } else if (dir.x === -1) { // facing left
-          ctx.fillStyle = green; ctx.fillRect(x, y + half, GRID_SIZE, half);
-          ctx.fillStyle = red;   ctx.fillRect(x, y, GRID_SIZE, half);
-        } else if (dir.y === -1) { // facing up
-          ctx.fillStyle = green; ctx.fillRect(x, y, half, GRID_SIZE);
-          ctx.fillStyle = red;   ctx.fillRect(x + half, y, half, GRID_SIZE);
-        } else if (dir.y === 1) { // facing down
-          ctx.fillStyle = green; ctx.fillRect(x + half, y, half, GRID_SIZE);
-          ctx.fillStyle = red;   ctx.fillRect(x, y, half, GRID_SIZE);
-        } else {
-          ctx.fillStyle = "#4a4a46"; ctx.fillRect(x, y, GRID_SIZE, GRID_SIZE);
-        }
-      }
-
-      function drawBalls() {
-        for (const ball of balls) {
-          ctx.fillStyle = "#1f1f1d";
-          ctx.beginPath();
-          ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      function draw() {
-        drawField();
-        drawMap();
-        drawCore();
-        drawSnake();
-        drawBalls();
-      }
-
-      function loop(timestamp) {
-        if (!lastTime) lastTime = timestamp;
-        const delta = timestamp - lastTime;
-        lastTime = timestamp;
-
-        if (running && !gameOver && !upgradePending) {
-          accumulator += delta;
-          if (accumulator > STEP_MS * 5) accumulator = STEP_MS * 5;
-          while (accumulator >= STEP_MS) {
-            stepSnake();
-            accumulator -= STEP_MS;
-            if (gameOver || !running || upgradePending) { accumulator = 0; break; }
-          }
-          if (running && !gameOver && !upgradePending) {
-            stepBalls();
-          }
-        } else {
-          accumulator = 0;
-        }
-
-        draw();
-        window.requestAnimationFrame(loop);
-      }
-
-      restartBtn.addEventListener("click", function () {
-        reset(true);
-        start();
-      });
-
-      window.addEventListener("keydown", handleKey);
-      window.addEventListener("keydown", function (event) {
-        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].indexOf(event.key) !== -1) {
-          event.preventDefault();
-        }
-      }, { passive: false });
-
-      // Mouse wheel zoom
-      const boardWrap = document.querySelector(".board-wrap");
-      let zoom = 1;
-      function applyZoom() {
-        boardWrap.style.transform = "scale(" + zoom.toFixed(3) + ")";
-      }
-      boardWrap.addEventListener("wheel", function (event) {
-        event.preventDefault();
-        const delta = event.deltaY < 0 ? 0.1 : -0.1;
-        zoom = Math.min(2.5, Math.max(0.5, zoom + delta));
-        applyZoom();
-      }, { passive: false });
-
-      best = loadBest();
-      reset(true);
-      window.requestAnimationFrame(loop);
-    })();
+    // --- Init ---
+    buildLegend();
+    loadLevel(0);
+    requestAnimationFrame(loop);
   </script>
 </body>
 </html>
