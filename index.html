@@ -75,22 +75,26 @@
       max-width: 100%;
       height: auto;
       outline: none;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
     .overlay {
       position: absolute;
       inset: 10px;
-      background: rgba(20, 20, 24, 0.88);
+      background: rgba(20, 20, 24, 0.92);
       border-radius: 6px;
       display: none;
-      align-items: center;
+      align-items: flex-start;
       justify-content: center;
       padding: 24px;
       line-height: 1.4;
+      overflow: auto;
     }
     .overlay.show { display: flex; }
     .overlay-card {
-      width: min(620px, 100%);
+      width: min(860px, 100%);
       text-align: center;
+      margin: auto 0;
     }
     .overlay-card h2 {
       margin: 0 0 8px;
@@ -226,7 +230,7 @@
     <span class="pill points">Points: <strong id="pointsLabel">0</strong></span>
     <span class="pill">Damage: <strong id="statDamage">1</strong></span>
     <span class="pill">Ball size: <strong id="statSize">6</strong></span>
-    <span class="pill">Speed: <strong id="statSpeed">2.5</strong></span>
+    <span class="pill">Speed: <strong id="statSpeed">0.625</strong></span>
     <span class="pill">Balls: <strong id="statBalls">3</strong></span>
     <span class="pill">Punch: <strong id="statPunch">0</strong></span>
     <span class="pill">Core: <strong id="statCore">0</strong>/s</span>
@@ -276,6 +280,7 @@
     // --- DOM ---
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
     const hintEl = document.getElementById('hint');
     const legendEl = document.getElementById('legend');
     const overlay = document.getElementById('overlay');
@@ -298,6 +303,8 @@
     let clearedLevels = new Set();
 
     let grid = [];
+    let revealed = [];
+    let pixelsLeftCount = 0;
     let cols = 0;
     let rows = 0;
     let holeSize = 5;
@@ -310,13 +317,14 @@
     // Player stats (modified by upgrades)
     const BASE_STATS = {
       radius: 6,
-      speed: 2.5,
+      speed: 0.625,
       damage: 1,
       ballCount: 3,
       punchDepth: 0,
       startZoneSize: 7,
       coreIncome: 0,
-      corePixelHealth: 100
+      corePixelHealth: 100,
+      shieldWallCharges: 0
     };
     let stats = { ...BASE_STATS };
 
@@ -329,10 +337,20 @@
     let ballsRemainingToLaunch = 0;
     let mouse = { x: 0, y: 0 };
 
+    // Camera / viewport
+    let camera = { x: 0, y: 0, zoom: 1 };
+    const ZOOM_STEPS = [1/32, 1/16, 1/8, 1/4, 1/2, 1, 2, 4, 8];
+    function snapZoom(z) {
+      let best = ZOOM_STEPS[0];
+      for (const s of ZOOM_STEPS) if (Math.abs(s - z) < Math.abs(best - z)) best = s;
+      return best;
+    }
+
     // Core / shields
     let coreCells = new Set(); // "r,c" keys for core pixels
     let shieldCells = new Set(); // "r,c" keys for shield pixels
     let shieldLevels = [0, 0, 0, 0]; // TL, TR, BR, BL
+    let shieldWallCells = new Set(); // "r,c" keys for player-placed shield walls
     let lastFrameTime = 0;
     let incomeAccumulator = 0;
 
@@ -353,17 +371,24 @@
       rows = level.rows;
       holeSize = level.hole;
 
-      // Compute cell/gap to fit a target size
-      const target = maxCanvasSize();
-      gap = cols > 35 ? 1 : 2;
-      cellSize = Math.floor((target - (cols - 1) * gap) / cols);
-      cellSize = Math.max(8, Math.min(22, cellSize));
+      gap = 2;
+      cellSize = 14;
       step = cellSize + gap;
 
       gridW = cols * step - gap;
       gridH = rows * step - gap;
-      canvas.width = gridW;
-      canvas.height = gridH;
+
+      const view = Math.max(320, Math.min(1120, window.innerWidth - 40, window.innerHeight - 220));
+      canvas.width = view;
+      canvas.height = view;
+      ctx.imageSmoothingEnabled = false;
+
+      const fit = Math.min(canvas.width / gridW, canvas.height / gridH);
+      camera.zoom = snapZoom(Math.max(ZOOM_STEPS[0], Math.min(ZOOM_STEPS[ZOOM_STEPS.length - 1], fit * 0.95)));
+      const center = { x: gridW / 2, y: gridH / 2 };
+      camera.x = center.x - canvas.width / (2 * camera.zoom);
+      camera.y = center.y - canvas.height / (2 * camera.zoom);
+      clampCamera();
 
       mouse.x = gridW / 2;
       mouse.y = gridH / 2;
@@ -404,6 +429,7 @@
           if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
           grid[r][c] = stats.corePixelHealth;
           coreCells.add(r + ',' + c);
+          if (revealed[r]) revealed[r][c] = true;
         }
       }
     }
@@ -437,6 +463,7 @@
         if (coreCells.has(key)) continue;
         grid[r][c] = hp;
         shieldCells.add(key);
+        if (revealed[r]) revealed[r][c] = true;
       }
     }
 
@@ -445,34 +472,66 @@
       for (let i = 0; i < 4; i++) placeShieldCorner(i);
     }
 
+    function revealCell(r, c, radius = 0) {
+      for (let rr = r - radius; rr <= r + radius; rr++) {
+        if (rr < 0 || rr >= rows) continue;
+        for (let cc = c - radius; cc <= c + radius; cc++) {
+          if (cc < 0 || cc >= cols) continue;
+          revealed[rr][cc] = true;
+        }
+      }
+    }
+
+    function revealInitialArea() {
+      const cr = Math.floor((rows - 1) / 2);
+      const cc = Math.floor((cols - 1) / 2);
+      const radius = Math.max(5, Math.floor(stats.startZoneSize / 2) + 2);
+      for (let r = cr - radius; r <= cr + radius; r++) {
+        for (let c = cc - radius; c <= cc + radius; c++) {
+          if (r >= 0 && r < rows && c >= 0 && c < cols) revealed[r][c] = true;
+        }
+      }
+    }
+
     function buildGrid() {
       grid = [];
+      revealed = [];
       coreCells = new Set();
       shieldCells = new Set();
+      shieldWallCells = new Set();
       for (let r = 0; r < rows; r++) {
         const row = [];
+        const rev = [];
         for (let c = 0; c < cols; c++) {
           row.push(isInHole(r, c) ? null : randomHealth());
+          rev.push(false);
         }
         grid.push(row);
+        revealed.push(rev);
       }
       if (stats.coreIncome > 0) {
         placeCore();
       }
       placeAllShields();
+      revealInitialArea();
+      pixelsLeftCount = countPixelsLeftScan();
     }
 
-    function countPixelsLeft() {
+    function countPixelsLeftScan() {
       let n = 0;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           if (grid[r][c] === null) continue;
           const key = r + ',' + c;
-          if (coreCells.has(key) || shieldCells.has(key)) continue;
+          if (coreCells.has(key) || shieldCells.has(key) || shieldWallCells.has(key)) continue;
           n++;
         }
       }
       return n;
+    }
+
+    function countPixelsLeft() {
+      return pixelsLeftCount;
     }
 
     function holeCenter() {
@@ -615,6 +674,7 @@
           stats.coreIncome = stats.coreIncome === 0 ? 1 : Math.min(20, stats.coreIncome + 1);
           placeCore();
           placeAllShields();
+          pixelsLeftCount = countPixelsLeftScan();
           const rb = readyBall();
           if (rb) {
             const col = Math.floor(rb.x / step);
@@ -637,6 +697,7 @@
           if (stats.coreIncome > 0) {
             placeCore();
             placeAllShields();
+            pixelsLeftCount = countPixelsLeftScan();
             const rb = readyBall();
             if (rb) {
               const col = Math.floor(rb.x / step);
@@ -650,6 +711,12 @@
           }
         },
         available: () => stats.coreIncome > 0
+      },
+      {
+        id: 'shield-wall',
+        name: 'Shield Wall',
+        desc: 'Gain 1 charge to place a 500 HP wall pixel anywhere (press E at mouse).',
+        apply: () => { stats.shieldWallCharges += 1; }
       }
     ];
 
@@ -726,6 +793,89 @@
     }
 
     // --- Level select ---
+    function showDevMenu() {
+      overlayMode = 'dev';
+      const sliders = [
+        { key: 'speed', label: 'Speed', min: 0.1, max: 20, step: 0.1 },
+        { key: 'ballCount', label: 'Balls', min: 1, max: 30, step: 1 },
+        { key: 'radius', label: 'Ball Size', min: 2, max: 30, step: 1 },
+        { key: 'damage', label: 'Damage', min: 1, max: 50, step: 1 },
+        { key: 'punchDepth', label: 'Punch Depth', min: 0, max: 40, step: 1 },
+        { key: 'startZoneSize', label: 'Start Zone', min: 3, max: 51, step: 2 },
+        { key: 'coreIncome', label: 'Core Income/s', min: 0, max: 50, step: 1 },
+        { key: 'corePixelHealth', label: 'Core HP', min: 10, max: 1000, step: 25 },
+        { key: 'shieldWallCharges', label: 'Wall Charges', min: 0, max: 200, step: 1 }
+      ];
+
+      let html = `<h2>Dev Menu</h2>`;
+      html += `<h3 style="margin:10px 0 6px;font-size:14px;">Stats</h3>`;
+      html += `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;text-align:left;margin-bottom:14px;">`;
+      sliders.forEach(s => {
+        const val = stats[s.key];
+        html += `<label style="display:grid;gap:4px;font-size:12px;color:#bdbdc7;">
+          <span>${s.label}: <strong id="devVal_${s.key}" style="color:#f2f2f2;">${val}</strong></span>
+          <input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${val}" data-dev-stat="${s.key}" style="width:100%;">
+        </label>`;
+      });
+      html += `</div>`;
+
+      html += `<h3 style="margin:10px 0 6px;font-size:14px;">Upgrades</h3>`;
+      html += `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;justify-content:center;">`;
+      UPGRADE_POOL.forEach((u, idx) => {
+        html += `<button class="upgrade-btn" data-dev-upgrade="${idx}" style="padding:8px 10px;min-width:120px;"><span class="u-name">${u.name}</span></button>`;
+      });
+      html += `</div>`;
+
+      html += `<h3 style="margin:10px 0 6px;font-size:14px;">Level</h3>`;
+      html += `<div style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin-bottom:12px;">`;
+      html += `<select id="devLevelSelect" style="background:#2f2f36;color:#f2f2f2;border:1px solid #555;padding:8px 10px;border-radius:6px;min-width:240px;">`;
+      LEVELS.forEach((lvl, i) => {
+        const sel = i === currentLevelIndex ? ' selected' : '';
+        html += `<option value="${i}"${sel}>${lvl.name} (${lvl.cols}x${lvl.rows})</option>`;
+      });
+      html += `</select>`;
+      html += `<button class="upgrade-btn" id="devGoLevel" style="padding:8px 12px;min-width:90px;"><span class="u-name">Go</span></button>`;
+      html += `</div>`;
+
+      html += `<div style="margin-top:12px;"><button class="upgrade-btn" id="devClose" style="text-align:center;"><span class="u-name">Close</span></button></div>`;
+      showOverlay(html);
+
+      overlayCard.querySelectorAll('[data-dev-stat]').forEach(inp => {
+        inp.addEventListener('input', () => {
+          const key = inp.getAttribute('data-dev-stat');
+          const slider = sliders.find(s => s.key === key);
+          const val = slider.step < 1 ? parseFloat(inp.value) : parseInt(inp.value, 10);
+          stats[key] = val;
+          const label = overlayCard.querySelector('#devVal_' + key);
+          if (label) label.textContent = String(val);
+          if (key === 'coreIncome' || key === 'corePixelHealth') {
+            if (stats.coreIncome > 0) { placeCore(); placeAllShields(); }
+            else { coreCells = new Set(); shieldCells = new Set(); }
+            pixelsLeftCount = countPixelsLeftScan();
+          }
+          updateHUD();
+        });
+      });
+
+      overlayCard.querySelectorAll('[data-dev-upgrade]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const u = UPGRADE_POOL[Number(btn.getAttribute('data-dev-upgrade'))];
+          u.apply();
+          updateHUD();
+          showDevMenu();
+        });
+      });
+      overlayCard.querySelector('#devGoLevel').addEventListener('click', () => {
+        const idx = Number(overlayCard.querySelector('#devLevelSelect').value);
+        loadLevel(idx);
+        hideOverlay();
+      });
+      overlayCard.querySelector('#devClose').addEventListener('click', () => {
+        hideOverlay();
+        hintEl.textContent = defaultHint();
+      });
+    }
+
     function showLevelSelect() {
       overlayMode = 'levels';
       let html = `<h2>Select a level</h2><p>More pixels, more chaos. Cleared levels can be replayed. Each level is locked until the previous one is cleared.</p>`;
@@ -779,28 +929,62 @@
 
     function draw() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      // Background
-      ctx.fillStyle = '#1f1f23';
+      ctx.fillStyle = '#111114';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Draw cells
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
+      ctx.save();
+      ctx.translate(Math.floor(-camera.x * camera.zoom), Math.floor(-camera.y * camera.zoom));
+      ctx.scale(camera.zoom, camera.zoom);
+
+      // World background
+      ctx.fillStyle = '#1f1f23';
+      ctx.fillRect(0, 0, gridW, gridH);
+
+      // Visible cell range (culling for large levels)
+      const viewW = canvas.width / camera.zoom;
+      const viewH = canvas.height / camera.zoom;
+      const startCol = Math.max(0, Math.floor(camera.x / step));
+      const endCol = Math.min(cols - 1, Math.floor((camera.x + viewW) / step));
+      const startRow = Math.max(0, Math.floor(camera.y / step));
+      const endRow = Math.min(rows - 1, Math.floor((camera.y + viewH) / step));
+
+      for (let r = startRow; r <= endRow; r++) {
+        for (let c = startCol; c <= endCol; c++) {
           const x = c * step;
           const y = r * step;
           const health = grid[r][c];
+          const isRevealed = revealed[r] && revealed[r][c];
+
+          if (!isRevealed) {
+            ctx.fillStyle = '#141418';
+            ctx.fillRect(x, y, cellSize, cellSize);
+            continue;
+          }
+
           if (health === null) {
             ctx.fillStyle = '#18181c';
             ctx.fillRect(x, y, cellSize, cellSize);
-            ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1);
+            if (cellSize >= 6) {
+              ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1);
+            }
           } else {
             const colorInfo = HEALTH_COLORS[health] || HEALTH_COLORS[10];
+            const isWall = shieldWallCells.has(r + ',' + c);
+            if (isWall) {
+              ctx.save();
+              ctx.shadowColor = 'rgba(120, 220, 255, 0.85)';
+              ctx.shadowBlur = 10;
+            }
             ctx.fillStyle = colorInfo.color;
-            roundRect(x, y, cellSize, cellSize, Math.max(2, Math.floor(cellSize * 0.15)));
-            ctx.fill();
+            ctx.fillRect(x, y, cellSize, cellSize);
+            if (isWall) {
+              ctx.restore();
+              ctx.strokeStyle = 'rgba(160, 240, 255, 0.45)';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+            }
           }
         }
       }
@@ -885,6 +1069,8 @@
         ctx.stroke();
         ctx.restore();
       }
+
+      ctx.restore();
     }
 
     // --- Ball launching ---
@@ -955,8 +1141,16 @@
           grid[rr][cc] = null;
         }
       }
+      // remove shield wall pixels
+      for (const key of shieldWallCells) {
+        const [rr, cc] = key.split(',').map(Number);
+        if (grid[rr] && grid[rr][cc] !== null) {
+          grid[rr][cc] = null;
+        }
+      }
       coreCells = new Set();
       shieldCells = new Set();
+      shieldWallCells = new Set();
       // reset volley to base count; keep in-flight balls moving
       const movingBalls = balls.filter(b => b.moving);
       const center = holeCenter();
@@ -980,14 +1174,25 @@
     function damageCell(r, c, amount) {
       const health = grid[r][c];
       if (health === null) return 0;
+      revealCell(r, c, 1);
+      const key = r + ',' + c;
       const dealt = Math.min(amount, health);
       const remaining = health - dealt;
       grid[r][c] = remaining <= 0 ? null : remaining;
-      if (remaining <= 0 && coreCells.has(r + ',' + c)) {
-        if (!coreAlive()) {
-          resetUpgradesFromCoreDeath();
-        } else {
-          statCoreEl.textContent = String(stats.coreIncome);
+      if (remaining <= 0) {
+        const wasWall = shieldWallCells.delete(key);
+        const wasShield = shieldCells.delete(key);
+        const wasCore = coreCells.has(key);
+        if (wasCore) {
+          coreCells.delete(key);
+          if (!coreAlive()) {
+            resetUpgradesFromCoreDeath();
+          } else {
+            statCoreEl.textContent = String(stats.coreIncome);
+          }
+        }
+        if (!wasWall && !wasShield && !wasCore) {
+          pixelsLeftCount = Math.max(0, pixelsLeftCount - 1);
         }
       }
       return remaining <= 0 ? 1 : 0; // 1 point per pixel popped
@@ -1124,6 +1329,27 @@
       showUpgradeScreen();
     }
 
+    function placeShieldWallAtMouse() {
+      if (stats.shieldWallCharges <= 0) {
+        hintEl.textContent = 'No shield wall charges. (Buy Shield Wall upgrade)';
+        return;
+      }
+      const col = Math.floor(mouse.x / step);
+      const row = Math.floor(mouse.y / step);
+      if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+      if (grid[row][col] !== null) {
+        hintEl.textContent = 'That cell is occupied.';
+        return;
+      }
+      const key = row + ',' + col;
+      grid[row][col] = 500;
+      shieldWallCells.add(key);
+      revealCell(row, col, 0);
+      stats.shieldWallCharges -= 1;
+      updateHUD();
+      hintEl.textContent = `Shield wall placed. Charges left: ${stats.shieldWallCharges}.`;
+    }
+
     function applyCoreIncome(dt) {
       if (overlayMode) return;
       if (stats.coreIncome <= 0) return;
@@ -1149,14 +1375,28 @@
     }
 
     // --- Input ---
+    function clampCamera() {
+      const viewW = canvas.width / camera.zoom;
+      const viewH = canvas.height / camera.zoom;
+      const maxX = Math.max(0, gridW - viewW);
+      const maxY = Math.max(0, gridH - viewH);
+      if (gridW <= viewW) camera.x = (gridW - viewW) / 2;
+      else camera.x = Math.max(0, Math.min(maxX, camera.x));
+      if (gridH <= viewH) camera.y = (gridH - viewH) / 2;
+      else camera.y = Math.max(0, Math.min(maxY, camera.y));
+    }
+
+    function screenToWorld(sx, sy) {
+      return { x: camera.x + sx / camera.zoom, y: camera.y + sy / camera.zoom };
+    }
+
     function getMousePos(evt) {
       const rect = canvas.getBoundingClientRect();
       const scaleX = canvas.width / rect.width;
       const scaleY = canvas.height / rect.height;
-      return {
-        x: (evt.clientX - rect.left) * scaleX,
-        y: (evt.clientY - rect.top) * scaleY
-      };
+      const sx = (evt.clientX - rect.left) * scaleX;
+      const sy = (evt.clientY - rect.top) * scaleY;
+      return screenToWorld(sx, sy);
     }
 
     canvas.addEventListener('mousemove', (e) => {
@@ -1190,9 +1430,75 @@
       e.preventDefault();
     }, { passive: false });
 
+    // Zoom (wheel) and pan (right mouse drag)
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const sx = (e.clientX - rect.left) * scaleX;
+      const sy = (e.clientY - rect.top) * scaleY;
+      const worldBefore = screenToWorld(sx, sy);
+
+      let idx = ZOOM_STEPS.findIndex(z => Math.abs(z - camera.zoom) < 0.0001);
+      if (idx === -1) {
+        idx = 0;
+        for (let i = 0; i < ZOOM_STEPS.length; i++) if (ZOOM_STEPS[i] <= camera.zoom) idx = i;
+      }
+      if (e.deltaY < 0) idx = Math.min(ZOOM_STEPS.length - 1, idx + 1);
+      else idx = Math.max(0, idx - 1);
+      camera.zoom = ZOOM_STEPS[idx];
+
+      camera.x = worldBefore.x - sx / camera.zoom;
+      camera.y = worldBefore.y - sy / camera.zoom;
+      clampCamera();
+    }, { passive: false });
+
+    let panning = false;
+    let panStart = null;
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button === 2) {
+        panning = true;
+        panStart = { sx: e.clientX, sy: e.clientY, camX: camera.x, camY: camera.y };
+        e.preventDefault();
+      }
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!panning || !panStart) return;
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const dx = (e.clientX - panStart.sx) * scaleX;
+      const dy = (e.clientY - panStart.sy) * scaleY;
+      camera.x = panStart.camX - dx / camera.zoom;
+      camera.y = panStart.camY - dy / camera.zoom;
+      clampCamera();
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 2) { panning = false; panStart = null; }
+    });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
     // Keyboard: adjust starting position before launch (within start zone)
     window.addEventListener('keydown', (e) => {
       const rawKey = e.key.toLowerCase();
+
+      if (rawKey === '8') {
+        if (overlayMode === 'dev') {
+          hideOverlay();
+          hintEl.textContent = defaultHint();
+        } else {
+          showDevMenu();
+        }
+        e.preventDefault();
+        return;
+      }
+
+      if (rawKey === 'e' && !overlayMode) {
+        placeShieldWallAtMouse();
+        e.preventDefault();
+        return;
+      }
 
       if (overlayMode) return;
       const b = readyBall();
@@ -1333,6 +1639,7 @@
       shieldLevels = [0, 0, 0, 0];
       coreCells = new Set();
       shieldCells = new Set();
+      shieldWallCells = new Set();
       incomeAccumulator = 0;
       hideOverlay();
       loadLevel(0);
